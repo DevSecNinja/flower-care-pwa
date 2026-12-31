@@ -4,6 +4,11 @@ A small, local-first PWA for checking a plant's surroundings directly from a
 Mi Flora / HHCC Flower Care Bluetooth Low Energy sensor. Built with Lit, Vite,
 and browser APIs. No account, backend, hub, analytics, or cloud sensor storage.
 
+**App address:** [flower-care.ravensberg.org](https://flower-care.ravensberg.org/).
+The custom domain and DNS are owner-managed; see the production prerequisites
+below. The deployed preview is at
+[acceptance.flower-care-pwa.pages.dev](https://acceptance.flower-care-pwa.pages.dev/).
+
 ## Use it
 
 1. Open the site over **HTTPS**, or use localhost during development.
@@ -124,9 +129,11 @@ is duplicated locally.
 
 ### Owner-managed custom domain
 
-The intended address is `flower-care.ravensberg.org`. The owner will add it
-through the Pages project's **Custom domains** settings and manage the DNS;
-this repository does not create or modify either.
+The production address is
+[flower-care.ravensberg.org](https://flower-care.ravensberg.org/). Its Pages
+**Custom domains** association and DNS are owner-managed; this repository
+does not create or modify either. Adding the domain in Pages alone does not
+guarantee that DNS, its certificate, or a production deployment is ready.
 
 A standard Pages custom domain serves the project's **production** deployment,
 not the `acceptance` preview. The project currently uses `main` as its
@@ -139,6 +146,37 @@ Alternatively, the owner can explicitly configure a
 [custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
 for acceptance. That route requires a proxied Cloudflare DNS record targeting
 `acceptance.flower-care-pwa.pages.dev`, after adding the domain to the project.
+
+### Post-deployment verification
+
+The shared blueprint still owns building and uploading the site. Once its
+acceptance deployment succeeds, a read-only caller job runs the app-specific
+`scripts/verify-deployment.js` smoke check. No Cloudflare credentials or npm
+install are needed for verification. It checks HTTPS, the actual app shell,
+JavaScript/CSS responses, install manifest and PNG dimensions, and that the
+offline worker caches the published bundles. Transient publication failures
+are retried, then fail the job explicitly.
+
+Acceptance checks **only the acceptance URL**, never the production hostname.
+Production deployment remains disabled. The pinned reusable workflow does not
+expose a production-deployment success output; its overall success also covers
+runs where production was skipped. A production-only check cannot safely use
+that overall result alone. When enabling production, add a separate
+post-deployment job gated on the actual production target's success (or extend
+the shared blueprint to expose that result) and verify
+`https://flower-care.ravensberg.org/`. Until then, use the explicit command
+below. Do not add a production-domain check to the acceptance job.
+
+Both targets can also be checked explicitly:
+
+```sh
+mise exec -- node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/
+mise exec -- node scripts/verify-deployment.js https://flower-care.ravensberg.org/
+```
+
+The second command is expected to fail until the owner-managed hostname
+serves a complete deployment. These checks do not request Bluetooth access
+or connect to a probe. Unit tests use local responses without network access.
 
 ## Releases
 
