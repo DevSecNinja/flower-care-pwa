@@ -1,0 +1,227 @@
+# Flower Care
+
+A small, local-first PWA for checking a plant's surroundings directly from a
+Mi Flora / HHCC Flower Care Bluetooth Low Energy sensor. Built with Lit, Vite,
+and browser APIs. No account, backend, hub, analytics, or cloud sensor storage.
+
+**Production address (not live yet):** `https://flower-care.ravensberg.org/`.
+The custom domain currently returns HTTP 404 because production has not been
+deployed. The custom domain and DNS are owner-managed; see the production
+prerequisites below. Use the deployed acceptance site at
+[acceptance.flower-care-pwa.pages.dev](https://acceptance.flower-care-pwa.pages.dev/).
+
+## Use it
+
+1. Open the site over **HTTPS**, or use localhost during development.
+2. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
+   sensor nearby and close other apps connected to it.
+3. Choose **Connect sensor**, then select a device named `Flower care`,
+   `Flower Care`, or beginning with `HHCC` in the browser picker.
+4. Read temperature, light, soil moisture, conductivity, and battery.
+   **Refresh** takes another snapshot. **Disconnect** releases the probe.
+
+Readings are not continuous monitoring and are not saved between visits.
+After disconnecting, the last reading remains visibly labeled with its timestamp.
+Zero moisture or conductivity is a real decoded value, not missing data.
+Check soil contact and placement before interpreting it. Conductivity measures
+dissolved salts and is not a plant-specific fertilizer recommendation.
+
+## Compatibility and privacy
+
+The original browser prototype connected to the user's real `Flower care`
+device. It reported 17.0 °C, 86 lux, 0% moisture, 0 µS/cm, and 100% battery;
+a later read reported 17.1 °C and 14 lux with the other values unchanged.
+Raw Bluetooth payloads were **not** captured. Compatibility with every Mi Flora
+variant, firmware, or other plant sensor is not guaranteed.
+
+The app uses the Flower Care GATT service `00001204-0000-1000-8000-00805f9b34fb`.
+It writes `[0xa0, 0x1f]` to characteristic `1a00`, waits one second, and reads
+`1a01` (measurements) and `1a02` (battery). Full UUIDs are in `src/sensor.js`.
+It does not pair through a vendor account, read history, or use advertisements.
+Clones exposing different services are not supported.
+
+Use a Web Bluetooth-capable Chrome or Edge browser on Windows, macOS, or
+Android with a working Bluetooth adapter. OS and browser policies can still
+block access. Linux support depends on browser/platform configuration.
+Safari, Firefox, and iPhone/iPad browsers do not provide the required Web
+Bluetooth API. Installing this PWA does not remove that limitation.
+See [Web Bluetooth browser compatibility](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
+
+Bluetooth requires a secure context (HTTPS, with a localhost exception) and an
+explicit user gesture. Device selection always stays in the browser's picker.
+Sensor data stays in memory in this tab, never goes to the hosting provider,
+and is not placed in the offline cache. The host still receives normal site
+requests. No background Bluetooth activity or automatic reconnection is used.
+
+## Install and offline use
+
+Use the browser's install-app menu, or the Install button when offered.
+One successful online visit caches the production app shell. It can then open
+offline and take Bluetooth readings on supported browsers. First use needs
+internet access. A page left open during an update keeps its existing app
+version; close all app tabs/windows and reopen to activate a downloaded update.
+Bluetooth permissions and connections may need to be granted again.
+Worker update checks and precache downloads bypass the browser's HTTP cache.
+Updates deliberately do not force activation or reload an open page, which
+would interrupt a live Bluetooth connection. The entire local shell must
+cache successfully before installation completes; sensor readings and
+external resources are never runtime-cached.
+
+## Develop
+
+Tools are pinned in `.mise.toml`; npm dependencies use exact versions and a
+generated lockfile. Lit supplies native web components without a server-side
+framework or routing stack. Node's built-in test runner avoids another test
+framework dependency.
+
+```sh
+mise install
+mise exec -- npm ci
+mise exec -- npm run dev
+mise exec -- npm test
+mise exec -- npm run lint
+mise exec -- npm run build
+mise exec -- npm run preview
+```
+
+`dist/` is the complete static site. The build generates PNG install icons and
+a versioned service worker that precaches the emitted local assets. Its cache
+version includes the assets, response headers, and worker template, so updates
+never overwrite the active version's cache during installation. The app shell
+records `APP_COMMIT_SHA` (shared workflow) or `CF_PAGES_COMMIT_SHA` (Pages Git
+integration); builds without either are explicitly marked `local`.
+Production offline support and PNG icons are generated during the build, not
+by the development server. Test offline behavior against `npm run preview`.
+
+Tests use **synthetic, explicitly constructed bytes** and mocked GATT devices,
+not captured probe fixtures. Cases cover signed temperature, little-endian
+fields, DataView offsets, zero values, truncation, optional battery failure,
+connection cancellation/failure, serialized operations, and disconnect races.
+Worker tests cover offline routing and cache isolation. Hardware validation
+of a new build is separate; do not connect while another tab owns the probe.
+
+## Cloudflare Pages
+
+This repository builds static Pages output. The owner has authorized an
+**acceptance deployment** from `devsecninja-flower-care-pwa`, using the
+repository-level `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets.
+The shared workflow can create the `flower-care-pwa` Pages project if needed.
+It deploys to Cloudflare's `acceptance` branch, leaving the Cloudflare
+production branch as `main`. GitHub's protected `production` credentials
+environment is not used or changed by this acceptance deployment.
+Cloudflare currently recommends Workers Static Assets for new static sites;
+Pages still supports static output and is the requested target here.
+See [Cloudflare's static site guide](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/).
+
+Deployment routes:
+
+- **Pages Git integration:** connect this repository in Cloudflare, select
+  production branch `main`, build command `npm run build`, and output directory
+  `dist`. Set the build environment's Node version to the pin in `.mise.toml`.
+  Cloudflare supplies HTTPS. This route builds in Cloudflare and does not
+  require a Cloudflare API token in GitHub.
+- **Shared deployment workflow:** `.github/workflows/pages.yml` reuses
+  `DevSecNinja/.github`'s pinned Pages blueprint for checks and the build.
+  Builds run once in the read-only test job and are passed to the deploy job
+  as an artifact. Only pushes to the authorized bootstrap branch enable
+  acceptance deployment, through the standard `cloudflare-pages-acceptance`
+  environment. Main still runs checks without deploying. GitHub Pages,
+  production, and PR previews remain disabled. A successful run reports the
+  preview URL; a failed run is not proof of deployment. The API token needs
+  Cloudflare Pages Edit access to the selected account. Production deployment
+  remains a separate step, and no PR or push to `main` is performed here.
+  Do not enable both deployment routes unintentionally.
+
+The existing starter lint, secret scanning, links, and config-sync workflows
+are preserved. `biome.json` follows the central config-sync template with
+repo-specific generated-file exclusions. No custom deployment implementation
+is duplicated locally.
+
+### Owner-managed custom domain
+
+The production address is `https://flower-care.ravensberg.org/`. Its Pages
+**Custom domains** association and DNS are owner-managed; this repository
+does not create or modify either. Adding the domain in Pages alone does not
+guarantee that DNS, its certificate, or a production deployment is ready.
+
+A standard Pages custom domain serves the project's **production** deployment,
+not the `acceptance` preview. The project currently uses `main` as its
+Cloudflare production branch, but only acceptance has been deployed. Before
+using that standard route, authorize a production deployment and enable that
+target in the shared workflow. A push to GitHub `main` alone does not deploy
+production with the current configuration.
+
+Alternatively, the owner can explicitly configure a
+[custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
+for acceptance. That route requires a proxied Cloudflare DNS record targeting
+`acceptance.flower-care-pwa.pages.dev`, after adding the domain to the project.
+
+### Post-deployment verification
+
+The shared blueprint still owns building and uploading the site. Once its
+acceptance deployment succeeds, a read-only caller job runs the app-specific
+`scripts/verify-deployment.js` smoke check. No Cloudflare credentials or npm
+install are needed for verification. It checks HTTPS, the actual app shell,
+JavaScript/CSS responses, install manifest and PNG dimensions, and that the
+offline worker's actual precache list includes the root page and published
+bundles. It follows the manifest link in the HTML and rejects redirects and
+external assets. The acceptance job requires the expected Git commit in the
+served HTML, retrying stale aliases and transient publication failures before
+failing the job explicitly.
+
+Acceptance checks **only the acceptance URL**, never the production hostname.
+Production deployment remains disabled. The pinned reusable workflow does not
+expose a production-deployment success output; its overall success also covers
+runs where production was skipped. A production-only check cannot safely use
+that overall result alone. When enabling production, add a separate
+post-deployment job gated on the actual production target's success (or extend
+the shared blueprint to expose that result) and verify
+`https://flower-care.ravensberg.org/`. Until then, use the explicit command
+below. Do not add a production-domain check to the acceptance job.
+
+Both targets can also be checked explicitly:
+
+```sh
+mise exec -- node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/
+mise exec -- node scripts/verify-deployment.js https://flower-care.ravensberg.org/
+```
+
+Append the expected full commit SHA to either command to verify a particular
+deployment rather than just site health. The acceptance workflow always does
+this. Without that argument, the command reports the served commit but does
+not require a particular revision.
+
+The second command is expected to fail until the owner-managed hostname
+serves a complete deployment. These checks do not request Bluetooth access
+or connect to a probe. Unit tests use local responses without network access.
+The Markdown link check does not treat the not-yet-live production address
+as an active link. Make it clickable once production is deployed. It also
+excludes Vite's source `index.html`, whose public and generated URLs are
+validated against the built deployment by the Pages smoke check instead.
+
+## Releases
+
+Release Please uses the central
+`DevSecNinja/.github/.github/workflows/release-please.yml` blueprint.
+It tracks `main`, maintains the Node package version and generated changelog,
+and creates `vX.Y.Z` GitHub releases through release PRs. Use Conventional
+Commit PR titles, for example `feat(sensor): add live readings`.
+The bootstrap manifest starts at `0.1.0`, matching `package.json`.
+
+The caller selects the **production** environment, provisioned by the
+AppCredential setup. Its name, `main` branch restriction, and credential names
+were verified through GitHub metadata without reading secret values.
+Runs are restricted to
+`main`, including manual dispatch, to respect its default-branch policy.
+The reusable job reads `AUTOMATION_APP_ID` and
+`AUTOMATION_APP_PRIVATE_KEY` from that environment; the caller forwards the
+named secret per the blueprint contract. The App must be installed on this
+repository with Contents and Pull requests write permissions. Missing
+credentials fail closed; their values are never printed or committed.
+
+These are **GitHub App credentials**, not Cloudflare credentials. They can
+authorize GitHub release operations but do not grant access to a Cloudflare
+account, create Pages projects, or authorize deployment. The separately
+provided Cloudflare secrets authorize the acceptance route above, not the
+GitHub App credentials.
+No release workflow has been dispatched from this branch.

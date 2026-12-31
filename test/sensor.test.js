@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeBattery, decodeMeasurements, Sensor, UUID } from "../src/sensor.js";
+
+// Synthetic protocol examples, not payloads captured from the user's probe.
+const bytes = (...values) => new DataView(Uint8Array.from(values).buffer);
+const sample = () => bytes(0xab, 0xff, 0xee, 0x78, 0x56, 0x34, 0x12, 42, 0x34, 0x12, 0xff);
+
+test("decodes signed tenths, 32-bit little-endian light, moisture and conductivity", () => {
+  assert.deepEqual(decodeMeasurements(sample()), {
+    temperature: -8.5,
+    light: 0x12345678,
+    moisture: 42,
+    conductivity: 0x1234,
+  });
+  assert.deepEqual(decodeMeasurements(bytes(170, 0, 0, 86, 0, 0, 0, 0, 0, 0)), {
+    temperature: 17,
+    light: 86,
+    moisture: 0,
+    conductivity: 0,
+  });
+});
+
+test("respects DataView offsets, zero values and field widths", () => {
+  const buffer = new Uint8Array([99, 99, 0, 128, 99, 255, 255, 255, 255, 100, 255, 255, 99]);
+  assert.deepEqual(decodeMeasurements(new DataView(buffer.buffer, 2, 10)), {
+    temperature: -3276.8,
+    light: 4294967295,
+    moisture: 100,
+    conductivity: 65535,
+  });
+  assert.equal(decodeBattery(bytes(0)), 0);
+  assert.equal(decodeBattery(bytes(100, 0, 0)), 100);
+});
+
+test("rejects every truncated measurement and an empty battery response", () => {
+  for (let length = 0; length < 10; length++) {
+    assert.throws(() => decodeMeasurements(new DataView(new ArrayBuffer(length))), /incomplete/);
+  }
+  assert.throws(() => decodeBattery(bytes()), /empty battery/);
+});
+
+function fixture({ batteryError, serviceError, wait = async () => {}, connect } = {}) {
+  const writes = [];
+  let data = sample();
+  let requests = 0;
+  const device = new EventTarget();
+  device.name = "Flower care";
+  const service = {
+    async getCharacteristic(uuid) {
+      if (uuid === UUID.control)
+        return {
+          async writeValueWithResponse(value) {
+            writes.push([...value]);
+          },
+        };
+      if (uuid === UUID.data)
+        return {
+          async readValue() {
+            return data;
+          },
+        };
+      assert.equal(uuid, UUID.battery);
+      if (batteryError) throw new Error("Battery not available");
+      return {
+        async readValue() {
+          return bytes(100);
+        },
+      };
+    },
+  };
+  const server = {
+    async getPrimaryService(uuid) {
+      assert.equal(uuid, UUID.service);
+      if (serviceError) throw serviceError;
+      return service;
+    },
+  };
+  device.gatt = {
+    connected: false,
+    async connect() {
+      if (connect) await connect();
+      this.connected = true;
+      return server;
+    },
+    disconnect() {
+      this.connected = false;
+      device.dispatchEvent(new Event("gattserverdisconnected"));
+    },
+  };
+  const sensor = new Sensor(
+    {
+      async requestDevice(options) {
+        requests++;
+        assert.deepEqual(options.optionalServices, [UUID.service]);
+        assert.deepEqual(
+          options.filters.map((filter) => filter.namePrefix),
+          ["Flower care", "Flower Care", "HHCC"],
+        );
+        return device;
+      },
+    },
+    () => {},
+    wait,
+  );
+  return {
+    sensor,
+    device,
+    writes,
+    requests: () => requests,
+    setData(value) {
+      data = value;
+    },
+  };
+}
+
+test("connects with proven UUIDs, enables live mode, waits, reads and refreshes", async () => {
+  const waits = [];
+  const { sensor, device, writes } = fixture({ wait: async (ms) => waits.push(ms) });
+  await sensor.connect();
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.reading.battery, 100);
+  assert.equal(sensor.state.reading.temperature, -8.5);
+  assert.ok(sensor.state.reading.updated instanceof Date);
+  await sensor.refresh();
+  assert.deepEqual(writes, [
+    [0xa0, 0x1f],
+    [0xa0, 0x1f],
+  ]);
+  assert.deepEqual(waits, [1000, 1000]);
+  device.gatt.disconnect();
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.match(sensor.state.warning, /Disconnected/);
+});
+
+test("battery failure preserves measurements and reports a partial success", async () => {
+  const { sensor } = fixture({ batteryError: true });
+  await sensor.connect();
+  assert.equal(sensor.state.reading.moisture, 42);
+  assert.equal(sensor.state.reading.battery, null);
+  assert.match(sensor.state.warning, /battery unavailable/);
+  assert.equal(sensor.state.error, "");
+});
+
+test("unsupported services clean up GATT and allow another attempt", async () => {
+  const { sensor, device } = fixture({ serviceError: new Error("Unsupported service") });
+  await sensor.connect();
+  assert.equal(sensor.state.connected, false);
+  assert.equal(device.gatt.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.match(sensor.state.error, /Unsupported service/);
+});
+
+test("a missing GATT service is not mistaken for picker cancellation", async () => {
+  const { sensor } = fixture({ serviceError: new DOMException("Service not found", "NotFoundError") });
+  await sensor.connect();
+  assert.match(sensor.state.error, /Service not found/);
+  assert.doesNotMatch(sensor.state.error, /No sensor selected/);
+});
+
+test("a failed refresh retains the last complete reading and recovers", async () => {
+  const { sensor, setData } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  setData(bytes(0));
+  await sensor.refresh();
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /incomplete/);
+  assert.equal(sensor.state.busy, false);
+  setData(sample());
+  await sensor.refresh();
+  assert.equal(sensor.state.error, "");
+});
+
+test("chooser cancellation and unavailable Bluetooth are actionable", async () => {
+  const sensor = new Sensor(
+    {
+      async requestDevice() {
+        throw new DOMException("Cancelled", "NotFoundError");
+      },
+    },
+    () => {},
+  );
+  await sensor.connect();
+  assert.match(sensor.state.error, /No sensor selected/);
+  assert.equal(sensor.state.busy, false);
+  const unsupported = new Sensor(undefined, () => {});
+  await unsupported.connect();
+  assert.match(unsupported.state.error, /Web Bluetooth is unavailable/);
+});
+
+test("serializes operations and discards a read disconnected during the sensor delay", async () => {
+  let resume;
+  const { sensor, requests } = fixture({
+    wait: () =>
+      new Promise((resolve) => {
+        resume = resolve;
+      }),
+  });
+  const pending = sensor.connect();
+  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  await sensor.connect();
+  await sensor.refresh();
+  assert.equal(requests(), 1);
+  sensor.disconnect();
+  resume();
+  await pending;
+  assert.equal(sensor.state.reading, null);
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+});
+
+test("a connection resolving after disconnect is closed instead of resurrected", async () => {
+  let resume;
+  const { sensor, device } = fixture({
+    connect: () =>
+      new Promise((resolve) => {
+        resume = resolve;
+      }),
+  });
+  const pending = sensor.connect();
+  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  sensor.disconnect();
+  resume();
+  await pending;
+  assert.equal(device.gatt.connected, false);
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+});
+
+test("blocks same-device retry until a cancelled handshake has finished cleaning up", async () => {
+  const handshake = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let attempts = 0;
+  const { sensor, device, requests } = fixture({
+    async connect() {
+      if (++attempts === 1) {
+        started.resolve();
+        await handshake.promise;
+      }
+    },
+  });
+  const pending = sensor.connect();
+  await started.promise;
+  sensor.disconnect();
+  assert.equal(sensor.state.busy, true);
+  await sensor.connect();
+  assert.equal(requests(), 1);
+  handshake.resolve();
+  await pending;
+  assert.equal(device.gatt.connected, false);
+  assert.equal(sensor.state.busy, false);
+  await sensor.connect();
+  assert.equal(requests(), 2);
+  assert.equal(sensor.state.connected, true);
+  assert.equal(device.gatt.connected, true);
+  assert.equal(sensor.state.reading.battery, 100);
+});

@@ -1,0 +1,66 @@
+---
+# Based on DevSecNinja/.github workflow-templates/pages.yml.
+# The authorized bootstrap branch deploys acceptance only, never production.
+name: App checks and Pages
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - devsecninja-flower-care-pwa
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  app:
+    uses: DevSecNinja/.github/.github/workflows/pages.yml@e21a91e3cfb9d12a3d07d9093903802a3b206047 # reviewed blueprint
+    permissions:
+      contents: read
+      deployments: write
+      id-token: write
+      issues: write
+      pages: write
+      pull-requests: write
+    with:
+      node-version: "24.22.3"
+      artifact-path: dist
+      install-command: npm ci
+      test-command: npm run lint && npm test
+      build-command: npm run build
+      build-github-token: true
+      # renovate: datasource=npm depName=wrangler
+      wrangler-version: "4.177.0"
+      cloudflare-project-name: flower-care-pwa
+      # The shared acceptance target runs only for its configured source branch.
+      production-branch: ${{ github.ref_name }}
+      github-pages: false
+      cloudflare-preview: false
+      cloudflare-production: false
+      cloudflare-acceptance: ${{ github.ref == 'refs/heads/devsecninja-flower-care-pwa' }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  verify-acceptance:
+    name: Verify acceptance deployment
+    needs: app
+    if: github.ref == 'refs/heads/devsecninja-flower-care-pwa' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout app verification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+      - name: Check published Flower Care PWA
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/ "$EXPECTED_COMMIT"

@@ -1,0 +1,21 @@
+---
+# From DevSecNinja/.github workflow-templates/release-please.yml.
+name: Release Please
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-please:
+    if: github.ref == 'refs/heads/main'
+    uses: DevSecNinja/.github/.github/workflows/release-please.yml@e21a91e3cfb9d12a3d07d9093903802a3b206047 # reviewed blueprint
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      app-environment: production
+    secrets:
+      AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
