@@ -1,0 +1,139 @@
+# Flower Care
+
+A small, local-first PWA for checking a plant's surroundings directly from a
+Mi Flora / HHCC Flower Care Bluetooth Low Energy sensor. Built with Lit, Vite,
+and browser APIs. No account, backend, hub, analytics, or cloud sensor storage.
+
+## Use it
+
+1. Open the site over **HTTPS**, or use localhost during development.
+2. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
+   sensor nearby and close other apps connected to it.
+3. Choose **Connect sensor**, then select a device named `Flower care`,
+   `Flower Care`, or beginning with `HHCC` in the browser picker.
+4. Read temperature, light, soil moisture, conductivity, and battery.
+   **Refresh** takes another snapshot. **Disconnect** releases the probe.
+
+Readings are not continuous monitoring and are not saved between visits.
+After disconnecting, the last reading remains visibly labeled with its timestamp.
+Zero moisture or conductivity is a real decoded value, not missing data.
+Check soil contact and placement before interpreting it. Conductivity measures
+dissolved salts and is not a plant-specific fertilizer recommendation.
+
+## Compatibility and privacy
+
+The original browser prototype connected to the user's real `Flower care`
+device. It reported 17.0 °C, 86 lux, 0% moisture, 0 µS/cm, and 100% battery;
+a later read reported 17.1 °C and 14 lux with the other values unchanged.
+Raw Bluetooth payloads were **not** captured. Compatibility with every Mi Flora
+variant, firmware, or other plant sensor is not guaranteed.
+
+The app uses the Flower Care GATT service `00001204-0000-1000-8000-00805f9b34fb`.
+It writes `[0xa0, 0x1f]` to characteristic `1a00`, waits one second, and reads
+`1a01` (measurements) and `1a02` (battery). Full UUIDs are in `src/sensor.js`.
+It does not pair through a vendor account, read history, or use advertisements.
+Clones exposing different services are not supported.
+
+Use a Web Bluetooth-capable Chrome or Edge browser on Windows, macOS, or
+Android with a working Bluetooth adapter. OS and browser policies can still
+block access. Linux support depends on browser/platform configuration.
+Safari, Firefox, and iPhone/iPad browsers do not provide the required Web
+Bluetooth API. Installing this PWA does not remove that limitation.
+See [Web Bluetooth browser compatibility](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
+
+Bluetooth requires a secure context (HTTPS, with a localhost exception) and an
+explicit user gesture. Device selection always stays in the browser's picker.
+Sensor data stays in memory in this tab, never goes to the hosting provider,
+and is not placed in the offline cache. The host still receives normal site
+requests. No background Bluetooth activity or automatic reconnection is used.
+
+## Install and offline use
+
+Use the browser's install-app menu, or the Install button when offered.
+One successful online visit caches the production app shell. It can then open
+offline and take Bluetooth readings on supported browsers. First use needs
+internet access. A page left open during an update keeps its existing app
+version; close all app tabs/windows and reopen to activate a downloaded update.
+Bluetooth permissions and connections may need to be granted again.
+
+## Develop
+
+Tools are pinned in `.mise.toml`; npm dependencies use exact versions and a
+generated lockfile. Lit supplies native web components without a server-side
+framework or routing stack. Node's built-in test runner avoids another test
+framework dependency.
+
+```sh
+mise install
+mise exec -- npm ci
+mise exec -- npm run dev
+mise exec -- npm test
+mise exec -- npm run lint
+mise exec -- npm run build
+mise exec -- npm run preview
+```
+
+`dist/` is the complete static site. The build generates PNG install icons and
+a content-versioned service worker that precaches the emitted local assets.
+Production offline support and PNG icons are generated during the build, not
+by the development server. Test offline behavior against `npm run preview`.
+
+Tests use **synthetic, explicitly constructed bytes** and mocked GATT devices,
+not captured probe fixtures. Cases cover signed temperature, little-endian
+fields, DataView offsets, zero values, truncation, optional battery failure,
+connection cancellation/failure, serialized operations, and disconnect races.
+Worker tests cover offline routing and cache isolation. Hardware validation
+of a new build is separate; do not connect while another tab owns the probe.
+
+## Cloudflare Pages
+
+This repository is prepared for a static Pages deployment, but **no Cloudflare
+project, resource, secret, or deployment is created by this change**.
+Cloudflare currently recommends Workers Static Assets for new static sites;
+Pages still supports static output and is the requested target here.
+See [Cloudflare's static site guide](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/).
+
+Two routes are available after separate authorization:
+
+- **Pages Git integration:** connect this repository in Cloudflare, select
+  production branch `main`, build command `npm run build`, and output directory
+  `dist`. Set the build environment's Node version to the pin in `.mise.toml`.
+  Cloudflare supplies HTTPS. This route builds in Cloudflare and does not
+  require a Cloudflare API token in GitHub.
+- **Shared deployment workflow:** `.github/workflows/pages.yml` reuses
+  `DevSecNinja/.github`'s pinned Pages blueprint for checks and the build.
+  GitHub Pages and all Cloudflare deployment flags are explicitly **false**.
+  Once authorized, configure `CLOUDFLARE_ACCOUNT_ID` and an appropriately scoped
+  `CLOUDFLARE_API_TOKEN`, select the project, and enable the required Cloudflare
+  deployment inputs. Do not enable both routes unintentionally.
+
+The existing starter lint, secret scanning, links, and config-sync workflows
+are preserved. `biome.json` follows the central config-sync template with
+repo-specific generated-file exclusions. No custom deployment implementation
+is duplicated locally.
+
+## Releases
+
+Release Please uses the central
+`DevSecNinja/.github/.github/workflows/release-please.yml` blueprint.
+It tracks `main`, maintains the Node package version and generated changelog,
+and creates `vX.Y.Z` GitHub releases through release PRs. Use Conventional
+Commit PR titles, for example `feat(sensor): add live readings`.
+The bootstrap manifest starts at `0.1.0`, matching `package.json`.
+
+The caller selects the **production** environment, provisioned by the
+AppCredential setup. Its name, `main` branch restriction, and credential names
+were verified through GitHub metadata without reading secret values.
+Runs are restricted to
+`main`, including manual dispatch, to respect its default-branch policy.
+The reusable job reads `AUTOMATION_APP_ID` and
+`AUTOMATION_APP_PRIVATE_KEY` from that environment; the caller forwards the
+named secret per the blueprint contract. The App must be installed on this
+repository with Contents and Pull requests write permissions. Missing
+credentials fail closed; their values are never printed or committed.
+
+These are **GitHub App credentials**, not Cloudflare credentials. They can
+authorize GitHub release operations but do not grant access to a Cloudflare
+account, create Pages projects, or authorize deployment. Enabling Pages Git
+integration or providing a Cloudflare token remains a separate owner action.
+No release workflow has been dispatched from this branch.

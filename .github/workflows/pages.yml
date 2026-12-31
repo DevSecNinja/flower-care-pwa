@@ -1,0 +1,33 @@
+---
+# Based on DevSecNinja/.github workflow-templates/pages.yml.
+# Validation only until the owner authorizes Cloudflare deployment.
+name: App checks
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  app:
+    uses: DevSecNinja/.github/.github/workflows/pages.yml@e21a91e3cfb9d12a3d07d9093903802a3b206047 # reviewed blueprint
+    permissions:
+      contents: read
+      deployments: write
+      id-token: write
+      issues: write
+      pages: write
+      pull-requests: write
+    with:
+      node-version: "24.22.3"
+      artifact-path: dist
+      install-command: npm ci
+      test-command: npm run lint && npm test && npm run build
+      github-pages: false
+      cloudflare-preview: false
+      cloudflare-production: false
+      cloudflare-acceptance: false
