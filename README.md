@@ -131,9 +131,14 @@ this repository does not create or modify either.
 A standard Pages custom domain serves the project's **production** deployment,
 not the `acceptance` preview. The project currently uses `main` as its
 Cloudflare production branch, but only acceptance has been deployed. Before
-expecting the custom domain to serve the app, authorize a production deployment
-and enable that target in the shared workflow. A push to GitHub `main` alone
-does not deploy production with the current configuration.
+using that standard route, authorize a production deployment and enable that
+target in the shared workflow. A push to GitHub `main` alone does not deploy
+production with the current configuration.
+
+Alternatively, the owner can explicitly configure a
+[custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
+for acceptance. That route requires a proxied Cloudflare DNS record targeting
+`acceptance.flower-care-pwa.pages.dev`, after adding the domain to the project.
 
 ## Releases
 
