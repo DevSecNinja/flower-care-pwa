@@ -6,7 +6,8 @@ import { verifyDeployment, verifyWithRetry } from "../scripts/verify-deployment.
 const acceptance = "https://acceptance.example.test/";
 const commit = "a".repeat(40);
 const document = `<meta name="flower-care-commit" content="${commit}">
-<flower-care></flower-care><script src="/assets/app.js"></script><link href="/assets/app.css">
+<flower-care></flower-care><script src="/assets/app.js"></script>
+<script type="application/json" src="/assets/inert.js"></script><link rel="stylesheet" href="/assets/app.css">
 <link href='/manifest.webmanifest' rel='manifest'>`;
 
 function fixture(overrides = {}) {
@@ -15,6 +16,7 @@ function fixture(overrides = {}) {
     "/": [document, "text/html"],
     "/assets/app.js": ["export {};", "text/javascript"],
     "/assets/app.css": ["body {font-size: 1rem}", "text/css"],
+    "/icon.svg": ["<svg></svg>", "image/svg+xml"],
     "/manifest.webmanifest": [
       JSON.stringify({
         name: "Flower Care",
@@ -27,8 +29,9 @@ function fixture(overrides = {}) {
     ],
     "/icon-192.png": [makeIcon(192), "image/png"],
     "/icon-512.png": [makeIcon(512), "image/png"],
+    "/icon-maskable.png": [makeIcon(512), "image/png"],
     "/sw.js": [
-      'const CACHE = "flower-care-example"; const ASSETS = ["/", "/assets/app.js", "/assets/app.css"];',
+      'const CACHE = "flower-care-example"; const ASSETS = ["/", "/assets/app.js", "/assets/app.css", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/manifest.webmanifest"];',
       "text/javascript",
     ],
     ...overrides,
@@ -47,7 +50,8 @@ function fixture(overrides = {}) {
 test("checks only the supplied deployment, not a production hostname", async () => {
   const { request, requested } = fixture();
   assert.deepEqual(await verifyDeployment(acceptance, commit, request), { url: acceptance, bundles: 2, commit });
-  assert.equal(requested.length, 7);
+  assert.ok(requested.includes(`${acceptance}icon.svg`));
+  assert.ok(requested.includes(`${acceptance}icon-maskable.png`));
   assert.ok(requested.every((url) => new URL(url).origin === new URL(acceptance).origin));
 });
 
@@ -57,11 +61,29 @@ test("rejects HTTP errors, wrong apps and HTML fallbacks masquerading as assets"
     [{ "/": ["<h1>Another site</h1>", "text/html"] }, /not the Flower Care app/],
     [{ "/assets/app.js": ["<html>fallback</html>", "text/html"] }, /wrong content type/],
     [{ "/assets/app.css": ["", "text/css"] }, /is empty/],
+    [{ "/icon.svg": ["<html>fallback</html>", "text/html"] }, /wrong content type/],
+    [{ "/icon-maskable.png": ["Not found", "text/html", 404] }, /HTTP 404/],
     [{ "/sw.js": ["const cache = 'flower-care-old';", "text/javascript"] }, /precache list is missing/],
     [{ "/icon-192.png": [makeIcon(512), "image/png"] }, /width does not match/],
   ]) {
     const { request } = fixture(overrides);
     await assert.rejects(verifyDeployment(acceptance, commit, request), message);
+  }
+});
+
+test("requires executable scripts and actual stylesheet links", async () => {
+  for (const html of [
+    document.replace('rel="stylesheet" ', ""),
+    document.replace(
+      '<script src="/assets/app.js"></script>',
+      '<script type="application/json" src="/assets/app.js"></script>',
+    ),
+  ]) {
+    const { request } = fixture({ "/": [html, "text/html"] });
+    await assert.rejects(
+      verifyDeployment(acceptance, commit, request),
+      /executable JavaScript bundle is missing|stylesheet link is missing/,
+    );
   }
 });
 
@@ -122,7 +144,7 @@ test("rejects cross-target redirects rather than following them", async () => {
 
 test("requires a working same-origin manifest link from the actual HTML", async () => {
   for (const [html, message] of [
-    [document.replace("rel='manifest'", "rel='stylesheet'"), /manifest link is missing/],
+    [document.replace("<link href='/manifest.webmanifest' rel='manifest'>", ""), /manifest link is missing/],
     [document.replace("/manifest.webmanifest", "/broken.webmanifest"), /HTTP 404/],
     [document.replace("/manifest.webmanifest", "https://production.example.test/app.webmanifest"), /external asset/],
   ]) {
@@ -144,7 +166,8 @@ test("requires a working same-origin manifest link from the actual HTML", async 
     );
   });
   assert.ok(requested.includes("/alternate.webmanifest"));
-  assert.ok(!requested.includes("/manifest.webmanifest"));
+  assert.ok(requested.indexOf("/alternate.webmanifest") < requested.indexOf("/sw.js"));
+  assert.ok(requested.indexOf("/manifest.webmanifest") > requested.indexOf("/sw.js"));
 });
 
 test("requires root and bundle entries in the actual precache, not decoy strings", async () => {
@@ -152,6 +175,10 @@ test("requires root and bundle entries in the actual precache, not decoy strings
     ['["/assets/app.js", "/assets/app.css"]', /does not cache the root/],
     ['["/"]', /does not cache \/assets\/app.js/],
     ['["/", "/assets/app.js"]', /does not cache \/assets\/app.css/],
+    [
+      '["/", "/index.html", "/assets/app.js", "/assets/app.css", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/manifest.webmanifest"]',
+      /redundantly caches \/index.html/,
+    ],
   ]) {
     const { request } = fixture({
       "/sw.js": [
@@ -162,4 +189,20 @@ test("requires root and bundle entries in the actual precache, not decoy strings
     });
     await assert.rejects(verifyDeployment(acceptance, commit, request), message);
   }
+});
+
+test("validates every advertised PNG install icon", async () => {
+  const manifest = {
+    name: "Flower Care",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    icons: [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+  };
+  manifest.icons.push({ src: "/extra-192.png", sizes: "192x192", type: "image/png" });
+  const { request } = fixture({
+    "/manifest.webmanifest": [JSON.stringify(manifest), "application/manifest+json"],
+    "/extra-192.png": [makeIcon(512), "image/png"],
+  });
+  await assert.rejects(verifyDeployment(acceptance, commit, request), /width does not match/);
 });

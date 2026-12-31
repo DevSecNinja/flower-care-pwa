@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
 function attribute(tag, name) {
-  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
   return match?.[1] ?? match?.[2];
+}
+
+function executableScript(tag) {
+  const type = (attribute(tag, "type") ?? "").trim().toLowerCase();
+  return !type || type === "module" || /^(?:text|application)\/(?:java|ecma)script(?:\s*;|$)/.test(type);
 }
 
 export async function verifyDeployment(address, expectedCommit, request = fetch) {
@@ -13,6 +18,7 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
   if (expectedCommit !== undefined)
     assert.match(expectedCommit, /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/, "Expected a full Git commit SHA.");
   const signal = AbortSignal.timeout(20000);
+  const verified = new Set();
 
   async function get(path, type) {
     const url = new URL(path, base);
@@ -20,6 +26,7 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
     const response = await request(url, { signal, cache: "no-store", redirect: "manual" });
     assert.ok(response.ok, `${url.href} returned HTTP ${response.status}`);
     assert.match(response.headers.get("content-type") || "", type, `${url.href} has the wrong content type.`);
+    verified.add(url.href);
     return response;
   }
 
@@ -32,17 +39,21 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
   assert.ok(commit, "The app's build commit is missing.");
   if (expectedCommit !== undefined)
     assert.equal(commit, expectedCommit, `The deployed commit is ${commit}, expected ${expectedCommit}.`);
-  const bundles = [...document.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
-  assert.ok(
-    bundles.some((path) => path.endsWith(".js")),
-    "The app's JavaScript bundle is missing.",
-  );
-  assert.ok(
-    bundles.some((path) => path.endsWith(".css")),
-    "The app's stylesheet is missing.",
-  );
-  for (const path of bundles) {
-    const bundle = await get(path, path.endsWith(".css") ? /text\/css/ : /(?:text|application)\/javascript/);
+  const scripts = [...document.matchAll(/<script\b[^>]*>/gi)]
+    .filter(([tag]) => executableScript(tag))
+    .map(([tag]) => attribute(tag, "src"))
+    .filter(Boolean)
+    .map((path) => ({ path, type: /(?:text|application)\/(?:java|ecma)script/ }));
+  const stylesheets = [...document.matchAll(/<link\b[^>]*>/gi)]
+    .filter(([tag]) => (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("stylesheet"))
+    .map(([tag]) => attribute(tag, "href"))
+    .filter(Boolean)
+    .map((path) => ({ path, type: /text\/css/ }));
+  const bundles = [...scripts, ...stylesheets];
+  assert.ok(scripts.length, "The app's executable JavaScript bundle is missing.");
+  assert.ok(stylesheets.length, "The app's stylesheet link is missing.");
+  for (const { path, type } of bundles) {
+    const bundle = await get(path, type);
     assert.ok((await bundle.text()).trim(), `The app bundle ${path} is empty.`);
   }
 
@@ -56,14 +67,26 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
+  const pngIcons = Array.isArray(manifest.icons) ? manifest.icons.filter((item) => item?.type === "image/png") : [];
   for (const size of [192, 512]) {
-    const icon = manifest.icons?.find((item) => item.sizes === `${size}x${size}` && item.type === "image/png");
+    const icon = pngIcons.find((item) => (item.sizes ?? "").split(/\s+/).includes(`${size}x${size}`));
     assert.ok(icon, `The ${size}px install icon is missing.`);
+  }
+  for (const icon of pngIcons) {
+    assert.ok(icon.src, "An advertised PNG install icon has no source URL.");
     const data = Buffer.from(await (await get(icon.src, /image\/png/)).arrayBuffer());
-    assert.ok(data.length >= 24, `The ${size}px install icon is incomplete.`);
+    assert.ok(data.length >= 24, `The advertised PNG install icon ${icon.src} is incomplete.`);
     assert.deepEqual(data.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    assert.equal(data.readUInt32BE(16), size, "Install icon width does not match the manifest.");
-    assert.equal(data.readUInt32BE(20), size, "Install icon height does not match the manifest.");
+    const width = data.readUInt32BE(16);
+    const height = data.readUInt32BE(20);
+    assert.ok(width > 0 && height > 0, "Install icon dimensions are invalid.");
+    for (const dimensions of (icon.sizes ?? "").split(/\s+/)) {
+      const match = dimensions.match(/^(\d+)x(\d+)$/);
+      if (match) {
+        assert.equal(width, Number(match[1]), "Install icon width does not match the manifest.");
+        assert.equal(height, Number(match[2]), "Install icon height does not match the manifest.");
+      }
+    }
   }
   const worker = await (await get("/sw.js", /(?:text|application)\/javascript/)).text();
   assert.match(worker, /flower-care-/, "The offline worker is missing.");
@@ -72,8 +95,29 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
   const assets = JSON.parse(precache[1]);
   assert.ok(Array.isArray(assets) && assets.every((asset) => typeof asset === "string"), "Invalid precache list.");
   assert.ok(assets.includes("/"), "The offline shell does not cache the root page.");
-  for (const path of bundles) {
+  assert.ok(!assets.includes("/index.html"), "The offline shell redundantly caches /index.html.");
+  for (const { path } of bundles) {
     assert.ok(assets.includes(new URL(path, base).pathname), `The offline shell does not cache ${path}.`);
+  }
+  for (const path of assets) {
+    const pathname = new URL(path, base).pathname.toLowerCase();
+    const type =
+      pathname === "/"
+        ? /text\/html/
+        : /\.(?:m?js)$/.test(pathname)
+          ? /(?:text|application)\/(?:java|ecma)script/
+          : /\.css$/.test(pathname)
+            ? /text\/css/
+            : /\.svg$/.test(pathname)
+              ? /image\/svg\+xml/
+              : /\.png$/.test(pathname)
+                ? /image\/png/
+                : /\.webmanifest$/.test(pathname)
+                  ? /application\/(?:manifest\+)?json/
+                  : undefined;
+    assert.ok(type, `Unsupported offline precache resource: ${path}`);
+    const url = new URL(path, base);
+    if (!verified.has(url.href)) await get(path, type);
   }
   return { url: base.href, bundles: bundles.length, commit };
 }
