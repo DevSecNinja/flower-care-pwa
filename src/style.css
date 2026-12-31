@@ -8,6 +8,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: system-ui, sans-serif;
+  font-size: 1rem;
   line-height: 1.65;
 }
 button,
@@ -56,6 +57,8 @@ footer {
 }
 .topbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
   padding: 26px 0;
@@ -72,7 +75,7 @@ footer {
   letter-spacing: -0.7px;
 }
 .local-badge {
-  font-size: 12px;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 .intro {
@@ -83,8 +86,8 @@ footer {
   align-items: center;
 }
 .eyebrow {
-  font-size: 10px;
-  letter-spacing: 2px;
+  font-size: 0.875rem;
+  letter-spacing: 1.5px;
   font-weight: 750;
   color: var(--green);
 }
@@ -102,11 +105,11 @@ h1 em {
 }
 .lede {
   color: var(--muted);
-  font-size: 16px;
+  font-size: 1.125rem;
   max-width: 430px;
 }
 h2 {
-  font-size: 20px;
+  font-size: 1.375rem;
   letter-spacing: -0.5px;
   line-height: 1.3;
 }
@@ -123,7 +126,7 @@ h2 {
 .guide p,
 .guide li,
 .install p {
-  font-size: 13px;
+  font-size: 1rem;
   color: var(--muted);
 }
 .status {
@@ -151,7 +154,7 @@ h2 {
   margin-top: 21px;
 }
 .buttons button {
-  font-size: 12px;
+  font-size: 1rem;
 }
 .feedback,
 .notice {
@@ -171,7 +174,7 @@ h2 {
   margin: 0;
 }
 .reading-label {
-  font-size: 9px;
+  font-size: 0.875rem;
   color: var(--muted);
   letter-spacing: 1px;
   text-align: right;
@@ -211,7 +214,7 @@ h2 {
   border-color: #e4eadc;
 }
 h3 {
-  font-size: 12px;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--muted);
   margin: 0;
@@ -225,13 +228,13 @@ h3 {
 }
 .value span {
   margin-left: 6px;
-  font-size: 13px;
+  font-size: 1rem;
   font-weight: 400;
   color: var(--muted);
   letter-spacing: 0;
 }
 .hint {
-  font-size: 10px;
+  font-size: 0.875rem;
   color: var(--muted);
   margin: 0;
 }
@@ -239,7 +242,7 @@ h3 {
   display: flex;
   gap: 24px;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 0.875rem;
   color: var(--muted);
   margin: 13px 0 46px;
 }
@@ -284,7 +287,7 @@ h3 {
   margin-bottom: 45px;
 }
 .install h2 {
-  font-size: 17px;
+  font-size: 1.25rem;
   margin: 0 0 8px;
 }
 .install p {
@@ -293,13 +296,13 @@ h3 {
 }
 .install button {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: 1rem;
 }
 footer {
   border-top: 1px solid var(--line);
   padding: 22px 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 0.875rem;
   display: flex;
   justify-content: space-between;
   gap: 15px;
@@ -324,11 +327,8 @@ footer {
   .topbar {
     padding: 18px 0;
   }
-  .local-badge {
-    font-size: 9px;
-  }
   .brand {
-    font-size: 18px;
+    font-size: 1.25rem;
   }
   .intro {
     grid-template-columns: 1fr;
@@ -341,17 +341,16 @@ footer {
   .metric {
     padding: 21px 16px;
   }
-  .value {
-    font-size: 30px;
-  }
   .section-heading {
+    flex-direction: column;
     align-items: start;
+    gap: 8px;
   }
   .section-heading h2 {
-    font-size: 17px;
+    font-size: 1.25rem;
   }
   .reading-label {
-    max-width: 125px;
+    text-align: left;
   }
   .reading-footer {
     flex-direction: column;

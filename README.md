@@ -122,6 +122,19 @@ are preserved. `biome.json` follows the central config-sync template with
 repo-specific generated-file exclusions. No custom deployment implementation
 is duplicated locally.
 
+### Owner-managed custom domain
+
+The intended address is `flower-care.ravensberg.org`. The owner will add it
+through the Pages project's **Custom domains** settings and manage the DNS;
+this repository does not create or modify either.
+
+A standard Pages custom domain serves the project's **production** deployment,
+not the `acceptance` preview. The project currently uses `main` as its
+Cloudflare production branch, but only acceptance has been deployed. Before
+expecting the custom domain to serve the app, authorize a production deployment
+and enable that target in the shared workflow. A push to GitHub `main` alone
+does not deploy production with the current configuration.
+
 ## Releases
 
 Release Please uses the central
