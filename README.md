@@ -87,13 +87,18 @@ of a new build is separate; do not connect while another tab owns the probe.
 
 ## Cloudflare Pages
 
-This repository is prepared for a static Pages deployment, but **no Cloudflare
-project, resource, secret, or deployment is created by this change**.
+This repository builds static Pages output. The owner has authorized an
+**acceptance deployment** from `devsecninja-flower-care-pwa`, using the
+repository-level `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets.
+The shared workflow can create the `flower-care-pwa` Pages project if needed.
+It deploys to Cloudflare's `acceptance` branch, leaving the Cloudflare
+production branch as `main`. GitHub's protected `production` credentials
+environment is not used or changed by this acceptance deployment.
 Cloudflare currently recommends Workers Static Assets for new static sites;
 Pages still supports static output and is the requested target here.
 See [Cloudflare's static site guide](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/).
 
-Two routes are available after separate authorization:
+Deployment routes:
 
 - **Pages Git integration:** connect this repository in Cloudflare, select
   production branch `main`, build command `npm run build`, and output directory
@@ -102,10 +107,15 @@ Two routes are available after separate authorization:
   require a Cloudflare API token in GitHub.
 - **Shared deployment workflow:** `.github/workflows/pages.yml` reuses
   `DevSecNinja/.github`'s pinned Pages blueprint for checks and the build.
-  GitHub Pages and all Cloudflare deployment flags are explicitly **false**.
-  Once authorized, configure `CLOUDFLARE_ACCOUNT_ID` and an appropriately scoped
-  `CLOUDFLARE_API_TOKEN`, select the project, and enable the required Cloudflare
-  deployment inputs. Do not enable both routes unintentionally.
+  Builds run once in the read-only test job and are passed to the deploy job
+  as an artifact. Only pushes to the authorized bootstrap branch enable
+  acceptance deployment, through the standard `cloudflare-pages-acceptance`
+  environment. Main still runs checks without deploying. GitHub Pages,
+  production, and PR previews remain disabled. A successful run reports the
+  preview URL; a failed run is not proof of deployment. The API token needs
+  Cloudflare Pages Edit access to the selected account. Production deployment
+  remains a separate step, and no PR or push to `main` is performed here.
+  Do not enable both deployment routes unintentionally.
 
 The existing starter lint, secret scanning, links, and config-sync workflows
 are preserved. `biome.json` follows the central config-sync template with
@@ -134,6 +144,7 @@ credentials fail closed; their values are never printed or committed.
 
 These are **GitHub App credentials**, not Cloudflare credentials. They can
 authorize GitHub release operations but do not grant access to a Cloudflare
-account, create Pages projects, or authorize deployment. Enabling Pages Git
-integration or providing a Cloudflare token remains a separate owner action.
+account, create Pages projects, or authorize deployment. The separately
+provided Cloudflare secrets authorize the acceptance route above, not the
+GitHub App credentials.
 No release workflow has been dispatched from this branch.
