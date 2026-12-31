@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function verifyDeployment(address, request = fetch) {
+function attribute(tag, name) {
+  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  return match?.[1] ?? match?.[2];
+}
+
+export async function verifyDeployment(address, expectedCommit, request = fetch) {
   const base = new URL(address);
   assert.equal(base.protocol, "https:", "Deployment verification requires HTTPS.");
   assert.equal(base.pathname, "/", "Provide the deployment's root URL.");
+  if (expectedCommit !== undefined)
+    assert.match(expectedCommit, /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/, "Expected a full Git commit SHA.");
   const signal = AbortSignal.timeout(20000);
 
   async function get(path, type) {
     const url = new URL(path, base);
     assert.equal(url.origin, base.origin, `Unexpected external asset: ${url.href}`);
-    const response = await request(url, { signal, cache: "no-store" });
+    const response = await request(url, { signal, cache: "no-store", redirect: "manual" });
     assert.ok(response.ok, `${url.href} returned HTTP ${response.status}`);
     assert.match(response.headers.get("content-type") || "", type, `${url.href} has the wrong content type.`);
     return response;
@@ -18,6 +25,13 @@ export async function verifyDeployment(address, request = fetch) {
 
   const document = await (await get("/", /text\/html/)).text();
   assert.match(document, /<flower-care(?:\s|>)/, "The deployed page is not the Flower Care app.");
+  const commitTag = (document.match(/<meta\b[^>]*>/gi) ?? []).find(
+    (tag) => attribute(tag, "name") === "flower-care-commit",
+  );
+  const commit = commitTag && attribute(commitTag, "content");
+  assert.ok(commit, "The app's build commit is missing.");
+  if (expectedCommit !== undefined)
+    assert.equal(commit, expectedCommit, `The deployed commit is ${commit}, expected ${expectedCommit}.`);
   const bundles = [...document.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
   assert.ok(
     bundles.some((path) => path.endsWith(".js")),
@@ -32,7 +46,12 @@ export async function verifyDeployment(address, request = fetch) {
     assert.ok((await bundle.text()).trim(), `The app bundle ${path} is empty.`);
   }
 
-  const manifest = await (await get("/manifest.webmanifest", /application\/(?:manifest\+)?json/)).json();
+  const manifestTag = (document.match(/<link\b[^>]*>/gi) ?? []).find((tag) =>
+    (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("manifest"),
+  );
+  const manifestPath = manifestTag && attribute(manifestTag, "href");
+  assert.ok(manifestPath, "The app's manifest link is missing.");
+  const manifest = await (await get(manifestPath, /application\/(?:manifest\+)?json/)).json();
   assert.equal(manifest.name, "Flower Care", "Unexpected app manifest.");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
@@ -48,31 +67,44 @@ export async function verifyDeployment(address, request = fetch) {
   }
   const worker = await (await get("/sw.js", /(?:text|application)\/javascript/)).text();
   assert.match(worker, /flower-care-/, "The offline worker is missing.");
+  const precache = worker.match(/\bconst\s+ASSETS\s*=\s*(\[[\s\S]*?\]);/);
+  assert.ok(precache, "The offline worker's precache list is missing.");
+  const assets = JSON.parse(precache[1]);
+  assert.ok(Array.isArray(assets) && assets.every((asset) => typeof asset === "string"), "Invalid precache list.");
+  assert.ok(assets.includes("/"), "The offline shell does not cache the root page.");
   for (const path of bundles) {
-    assert.ok(worker.includes(new URL(path, base).pathname), `The offline shell does not cache ${path}.`);
+    assert.ok(assets.includes(new URL(path, base).pathname), `The offline shell does not cache ${path}.`);
   }
-  return { url: base.href, bundles: bundles.length };
+  return { url: base.href, bundles: bundles.length, commit };
+}
+
+export async function verifyWithRetry(address, expectedCommit, { request = fetch, wait = delay } = {}) {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      return await verifyDeployment(address, expectedCommit, request);
+    } catch (error) {
+      console.error(`Deployment verification attempt ${attempt}/6 failed: ${error.message}`);
+      if (error.cause) console.error(error.cause.message);
+      if (attempt === 6) throw error;
+      await wait(10000);
+    }
+  }
 }
 
 if (import.meta.main) {
   const address = process.argv[2];
   if (!address) {
-    console.error("Usage: node scripts/verify-deployment.js https://deployment.example/");
+    console.error("Usage: node scripts/verify-deployment.js https://deployment.example/ [expected-commit-sha]");
     process.exitCode = 1;
   } else {
-    for (let attempt = 1; attempt <= 6; attempt++) {
-      try {
-        const result = await verifyDeployment(address);
-        console.log(
-          `Verified ${result.url}: app shell, ${result.bundles} bundles, install manifest/icons and offline worker.`,
-        );
-        break;
-      } catch (error) {
-        console.error(`Deployment verification attempt ${attempt}/6 failed: ${error.message}`);
-        if (error.cause) console.error(error.cause.message);
-        if (attempt === 6) process.exitCode = 1;
-        else await delay(10000);
-      }
+    try {
+      const result = await verifyWithRetry(address, process.argv[3]);
+      console.log(
+        `Verified ${result.url} (commit ${result.commit}): app shell, ${result.bundles} bundles, install manifest/icons and offline worker.`,
+      );
+    } catch {
+      // Each failed attempt is reported by verifyWithRetry.
+      process.exitCode = 1;
     }
   }
 }

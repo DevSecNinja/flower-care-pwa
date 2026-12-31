@@ -20,6 +20,11 @@ async function worker() {
     .replace('["__ASSETS__"]', '["/", "/app.js"]');
   runInNewContext(source, {
     URL,
+    Request: class extends Request {
+      constructor(path, options) {
+        super(new URL(path, "https://flower.example"), options);
+      }
+    },
     self: {
       location: { origin: "https://flower.example" },
       clients: { async claim() {} },
@@ -54,7 +59,11 @@ test("precaches the shell and removes only old caches belonging to this app", as
     },
   });
   await pending;
-  assert.deepEqual(added, ["/", "/app.js"]);
+  assert.deepEqual(
+    added.map((request) => new URL(request.url).pathname),
+    ["/", "/app.js"],
+  );
+  assert.ok(added.every((request) => request.cache === "reload"));
   handlers.activate({
     waitUntil(promise) {
       pending = promise;

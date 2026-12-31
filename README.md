@@ -60,6 +60,11 @@ offline and take Bluetooth readings on supported browsers. First use needs
 internet access. A page left open during an update keeps its existing app
 version; close all app tabs/windows and reopen to activate a downloaded update.
 Bluetooth permissions and connections may need to be granted again.
+Worker update checks and precache downloads bypass the browser's HTTP cache.
+Updates deliberately do not force activation or reload an open page, which
+would interrupt a live Bluetooth connection. The entire local shell must
+cache successfully before installation completes; sensor readings and
+external resources are never runtime-cached.
 
 ## Develop
 
@@ -79,7 +84,11 @@ mise exec -- npm run preview
 ```
 
 `dist/` is the complete static site. The build generates PNG install icons and
-a content-versioned service worker that precaches the emitted local assets.
+a versioned service worker that precaches the emitted local assets. Its cache
+version includes the assets, response headers, and worker template, so updates
+never overwrite the active version's cache during installation. The app shell
+records `APP_COMMIT_SHA` (shared workflow) or `CF_PAGES_COMMIT_SHA` (Pages Git
+integration); builds without either are explicitly marked `local`.
 Production offline support and PNG icons are generated during the build, not
 by the development server. Test offline behavior against `npm run preview`.
 
@@ -154,8 +163,11 @@ acceptance deployment succeeds, a read-only caller job runs the app-specific
 `scripts/verify-deployment.js` smoke check. No Cloudflare credentials or npm
 install are needed for verification. It checks HTTPS, the actual app shell,
 JavaScript/CSS responses, install manifest and PNG dimensions, and that the
-offline worker caches the published bundles. Transient publication failures
-are retried, then fail the job explicitly.
+offline worker's actual precache list includes the root page and published
+bundles. It follows the manifest link in the HTML and rejects redirects and
+external assets. The acceptance job requires the expected Git commit in the
+served HTML, retrying stale aliases and transient publication failures before
+failing the job explicitly.
 
 Acceptance checks **only the acceptance URL**, never the production hostname.
 Production deployment remains disabled. The pinned reusable workflow does not
@@ -173,6 +185,11 @@ Both targets can also be checked explicitly:
 mise exec -- node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/
 mise exec -- node scripts/verify-deployment.js https://flower-care.ravensberg.org/
 ```
+
+Append the expected full commit SHA to either command to verify a particular
+deployment rather than just site health. The acceptance workflow always does
+this. Without that argument, the command reports the served commit but does
+not require a particular revision.
 
 The second command is expected to fail until the owner-managed hostname
 serves a complete deployment. These checks do not request Bluetooth access

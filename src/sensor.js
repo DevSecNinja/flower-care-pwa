@@ -30,6 +30,7 @@ export class Sensor {
     this.wait = wait;
     this.state = { connected: false, busy: false, name: "", reading: null, error: "", warning: "" };
     this.generation = 0;
+    this.connecting = false;
   }
 
   update(patch) {
@@ -49,7 +50,7 @@ export class Sensor {
     this.release();
     this.update({
       connected: false,
-      busy: false,
+      busy: this.connecting,
       error: "",
       warning: "Disconnected. Connect again to take a reading.",
     });
@@ -61,6 +62,7 @@ export class Sensor {
       this.update({ error: "Web Bluetooth is unavailable. Try Chrome or Edge on a supported platform over HTTPS." });
       return;
     }
+    this.connecting = true;
     this.update({ busy: true, error: "", warning: "" });
     let generation = this.generation;
     let choosing = true;
@@ -102,7 +104,8 @@ export class Sensor {
             : `Unable to read the sensor: ${error.message}`,
       });
     } finally {
-      if (generation === this.generation) this.update({ busy: false });
+      this.connecting = false;
+      this.update({ busy: false });
     }
   }
 

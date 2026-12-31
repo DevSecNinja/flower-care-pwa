@@ -2,7 +2,9 @@ const CACHE = "flower-care-__VERSION__";
 const ASSETS = ["__ASSETS__"];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((asset) => new Request(asset, { cache: "reload" })))),
+  );
 });
 
 // Let existing tabs finish with their own version before activating an update.

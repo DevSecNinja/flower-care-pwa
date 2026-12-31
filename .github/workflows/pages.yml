@@ -61,4 +61,6 @@ jobs:
           node-version: "24.22.3"
           package-manager-cache: false
       - name: Check published Flower Care PWA
-        run: node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: node scripts/verify-deployment.js https://acceptance.flower-care-pwa.pages.dev/ "$EXPECTED_COMMIT"

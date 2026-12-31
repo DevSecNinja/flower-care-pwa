@@ -161,7 +161,7 @@ h2 {
   margin-bottom: 0;
 }
 .feedback:empty {
-  display: none;
+  margin: 0;
 }
 .section-heading {
   display: flex;

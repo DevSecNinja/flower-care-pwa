@@ -228,3 +228,32 @@ test("a connection resolving after disconnect is closed instead of resurrected",
   assert.equal(sensor.state.connected, false);
   assert.equal(sensor.state.busy, false);
 });
+
+test("blocks same-device retry until a cancelled handshake has finished cleaning up", async () => {
+  const handshake = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let attempts = 0;
+  const { sensor, device, requests } = fixture({
+    async connect() {
+      if (++attempts === 1) {
+        started.resolve();
+        await handshake.promise;
+      }
+    },
+  });
+  const pending = sensor.connect();
+  await started.promise;
+  sensor.disconnect();
+  assert.equal(sensor.state.busy, true);
+  await sensor.connect();
+  assert.equal(requests(), 1);
+  handshake.resolve();
+  await pending;
+  assert.equal(device.gatt.connected, false);
+  assert.equal(sensor.state.busy, false);
+  await sensor.connect();
+  assert.equal(requests(), 2);
+  assert.equal(sensor.state.connected, true);
+  assert.equal(device.gatt.connected, true);
+  assert.equal(sensor.state.reading.battery, 100);
+});
