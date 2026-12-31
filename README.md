@@ -102,13 +102,13 @@ of a new build is separate; do not connect while another tab owns the probe.
 
 ## Cloudflare Pages
 
-This repository builds static Pages output. The owner has authorized an
-**acceptance deployment** from `devsecninja-flower-care-pwa`, using the
-repository-level `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets.
+This repository builds static Pages output. The shared workflow uses the
+repository-level `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets
+for production and acceptance deployments.
 The shared workflow can create the `flower-care-pwa` Pages project if needed.
-It deploys to Cloudflare's `acceptance` branch, leaving the Cloudflare
-production branch as `main`. GitHub's protected `production` credentials
-environment is not used or changed by this acceptance deployment.
+Acceptance deploys to Cloudflare's `acceptance` branch, leaving the Cloudflare
+production branch as `main`. Neither target uses or changes GitHub's protected
+`production` credentials environment.
 Cloudflare currently recommends Workers Static Assets for new static sites;
 Pages still supports static output and is the requested target here.
 See [Cloudflare's static site guide](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/).
@@ -123,14 +123,12 @@ Deployment routes:
 - **Shared deployment workflow:** `.github/workflows/pages.yml` reuses
   `DevSecNinja/.github`'s pinned Pages blueprint for checks and the build.
   Builds run once in the read-only test job and are passed to the deploy job
-  as an artifact. Only pushes to the authorized bootstrap branch enable
-  acceptance deployment, through the standard `cloudflare-pages-acceptance`
-  environment. Main still runs checks without deploying. GitHub Pages,
-  production, and PR previews remain disabled. A successful run reports the
-  preview URL; a failed run is not proof of deployment. The API token needs
-  Cloudflare Pages Edit access to the selected account. Production deployment
-  remains a separate step, and no PR or push to `main` is performed here.
-  Do not enable both deployment routes unintentionally.
+  as an artifact. Pushes to `main` enable production through the
+  `cloudflare-pages` environment. Only pushes to the authorized bootstrap
+  branch enable acceptance through `cloudflare-pages-acceptance`. GitHub Pages
+  and PR previews remain disabled. The API token needs Cloudflare Pages Edit
+  access to the selected account. Do not enable both deployment routes
+  unintentionally.
 
 The existing starter lint, secret scanning, links, and config-sync workflows
 are preserved. `biome.json` follows the central config-sync template with
@@ -145,11 +143,9 @@ does not create or modify either. Adding the domain in Pages alone does not
 guarantee that DNS, its certificate, or a production deployment is ready.
 
 A standard Pages custom domain serves the project's **production** deployment,
-not the `acceptance` preview. The project currently uses `main` as its
-Cloudflare production branch, but only acceptance has been deployed. Before
-using that standard route, authorize a production deployment and enable that
-target in the shared workflow. A push to GitHub `main` alone does not deploy
-production with the current configuration.
+not the `acceptance` preview. The project uses `main` as its Cloudflare
+production branch. The first successful main deployment and hostname
+verification are still needed before the production address can be used.
 
 Alternatively, the owner can explicitly configure a
 [custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
@@ -158,26 +154,24 @@ for acceptance. That route requires a proxied Cloudflare DNS record targeting
 
 ### Post-deployment verification
 
-The shared blueprint still owns building and uploading the site. Once its
-acceptance deployment succeeds, a read-only caller job runs the app-specific
+The shared blueprint still owns building and uploading the site. Once a
+deployment succeeds, a read-only caller job runs the app-specific
 `scripts/verify-deployment.js` smoke check. No Cloudflare credentials or npm
 install are needed for verification. It checks HTTPS, the actual app shell,
 JavaScript/CSS responses, install manifest and PNG dimensions, and that the
 offline worker's actual precache list includes the root page and published
 bundles. It follows the manifest link in the HTML and rejects redirects and
-external assets. The acceptance job requires the expected Git commit in the
+external assets. Each verification job requires the expected Git commit in the
 served HTML, retrying stale aliases and transient publication failures before
 failing the job explicitly.
 
-Acceptance checks **only the acceptance URL**, never the production hostname.
-Production deployment remains disabled. The pinned reusable workflow does not
-expose a production-deployment success output; its overall success also covers
-runs where production was skipped. A production-only check cannot safely use
-that overall result alone. When enabling production, add a separate
-post-deployment job gated on the actual production target's success (or extend
-the shared blueprint to expose that result) and verify
-`https://flower-care.ravensberg.org/`. Until then, use the explicit command
-below. Do not add a production-domain check to the acceptance job.
+Acceptance checks **only the acceptance URL**. Production verification runs
+only after a successful shared workflow on a push to `main`. For that event,
+the caller enables only the production target, and the pinned blueprint
+fails if the required Cloudflare secrets are missing. This makes a successful
+shared job evidence of a successful production deployment, even though the
+blueprint does not expose a production-specific success output. The production
+check uses `https://flower-care.ravensberg.org/`.
 
 Both targets can also be checked explicitly:
 
@@ -187,7 +181,7 @@ mise exec -- node scripts/verify-deployment.js https://flower-care.ravensberg.or
 ```
 
 Append the expected full commit SHA to either command to verify a particular
-deployment rather than just site health. The acceptance workflow always does
+deployment rather than just site health. Both workflow checks always do
 this. Without that argument, the command reports the served commit but does
 not require a particular revision.
 
@@ -222,6 +216,6 @@ credentials fail closed; their values are never printed or committed.
 These are **GitHub App credentials**, not Cloudflare credentials. They can
 authorize GitHub release operations but do not grant access to a Cloudflare
 account, create Pages projects, or authorize deployment. The separately
-provided Cloudflare secrets authorize the acceptance route above, not the
+provided Cloudflare secrets authorize the deployment routes above, not the
 GitHub App credentials.
 No release workflow has been dispatched from this branch.
