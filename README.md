@@ -22,7 +22,10 @@ prerequisites below. Use the deployed acceptance site at
 5. After a disconnect, **Reconnect** connects to the same sensor and takes a new
    reading without reopening the picker. **Choose sensor** opens the picker.
 
-Readings are not continuous monitoring and are not saved between visits.
+Readings are snapshots, not continuous monitoring. Choose a new plant or
+explicitly associate an unfamiliar sensor with an existing plant before
+its readings are saved. Plant labels are editable, and similarly named
+sensors remain separate unless you choose to associate them.
 After disconnecting, the last reading remains visibly labeled with its timestamp.
 Zero moisture or conductivity is a real decoded value, not missing data.
 Check soil contact and placement before interpreting it. Conductivity measures
@@ -70,9 +73,15 @@ See [Web Bluetooth browser compatibility](https://developer.mozilla.org/en-US/do
 Bluetooth requires a secure context (HTTPS, with a localhost exception) and an
 explicit user gesture to choose a sensor. Selection always stays in the
 browser's picker.
-Sensor data stays in memory in this tab, never goes to the hosting provider,
-and is not placed in the offline cache. The host still receives normal site
-requests. No background Bluetooth activity or automatic reconnection is used.
+Readings are saved locally in this browser on this device for this site, not
+uploaded or stored on a server. Other browsers, devices, and site origins do
+not share them. Clearing browser storage or using private browsing can erase
+records. Bluetooth permissions and browser-provided device IDs can change;
+when an unfamiliar ID appears, verify the physical sensor before choosing an
+existing plant or saving it as a new one. Pending readings remain only in the
+open tab until that choice succeeds. Sensor data is not placed in the offline
+cache. The host still receives normal site requests. No background Bluetooth
+activity or automatic reconnection is used.
 
 ## Install and offline use
 
