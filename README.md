@@ -4,9 +4,10 @@ A small, local-first PWA for checking a plant's surroundings directly from a
 Mi Flora / HHCC Flower Care Bluetooth Low Energy sensor. Built with Lit, Vite,
 and browser APIs. No account, backend, hub, analytics, or cloud sensor storage.
 
-**App address:** [flower-care.ravensberg.org](https://flower-care.ravensberg.org/).
-The custom domain and DNS are owner-managed; see the production prerequisites
-below. The deployed preview is at
+**Production address (not live yet):** `https://flower-care.ravensberg.org/`.
+The custom domain currently returns HTTP 404 because production has not been
+deployed. The custom domain and DNS are owner-managed; see the production
+prerequisites below. Use the deployed acceptance site at
 [acceptance.flower-care-pwa.pages.dev](https://acceptance.flower-care-pwa.pages.dev/).
 
 ## Use it
@@ -138,8 +139,7 @@ is duplicated locally.
 
 ### Owner-managed custom domain
 
-The production address is
-[flower-care.ravensberg.org](https://flower-care.ravensberg.org/). Its Pages
+The production address is `https://flower-care.ravensberg.org/`. Its Pages
 **Custom domains** association and DNS are owner-managed; this repository
 does not create or modify either. Adding the domain in Pages alone does not
 guarantee that DNS, its certificate, or a production deployment is ready.
@@ -194,6 +194,10 @@ not require a particular revision.
 The second command is expected to fail until the owner-managed hostname
 serves a complete deployment. These checks do not request Bluetooth access
 or connect to a probe. Unit tests use local responses without network access.
+The Markdown link check does not treat the not-yet-live production address
+as an active link. Make it clickable once production is deployed. It also
+excludes Vite's source `index.html`, whose public and generated URLs are
+validated against the built deployment by the Pages smoke check instead.
 
 ## Releases
 

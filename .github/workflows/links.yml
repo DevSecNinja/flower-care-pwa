@@ -40,3 +40,6 @@ jobs:
     with:
       # renovate: datasource=crate depName=lychee
       lychee-version: "0.24.2"
+      # Vite resolves public URLs and generates PNGs at build time. The Pages
+      # smoke check validates the emitted HTML and its linked assets instead.
+      exclude-paths: '^index\.html$'
