@@ -96,6 +96,20 @@ test("requires executable scripts and actual stylesheet links", async () => {
       "script MIME parameters",
     ],
     [
+      document.replace(
+        '<script src="/assets/app.js"></script>',
+        '<script data-note=" type=module " type="application/json" src="/assets/app.js"></script>',
+      ),
+      "quoted script-type decoy",
+    ],
+    [
+      document.replace(
+        '<link rel="stylesheet" href="/assets/app.css">',
+        `<link data-note=' rel=stylesheet href="/assets/app.css" ' rel="alternate" href="/assets/app.css">`,
+      ),
+      "quoted stylesheet-attribute decoys",
+    ],
+    [
       document.replace('<script src="/assets/app.js"></script>', '<!--<script src="/assets/app.js"></script>-->'),
       "commented script",
     ],
