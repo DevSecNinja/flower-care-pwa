@@ -1,14 +1,91 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
+const rawTextElements = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+]);
+
 function attribute(tag, name) {
-  const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
-  return match?.[1] ?? match?.[2];
+  const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\\x60]+))`, "i"));
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+function tagEnd(html, start) {
+  let quote;
+  for (let index = start + 1; index < html.length; index++) {
+    const character = html[index];
+    if (quote) {
+      if (character === quote) quote = undefined;
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === ">") {
+      return index + 1;
+    }
+  }
+  return html.length;
+}
+
+function rawTextEnd(html, start, name) {
+  if (name === "plaintext") return html.length;
+  const closingTag = new RegExp(`<\\/\\s*${name}\\s*>`, "ig");
+  closingTag.lastIndex = start;
+  const match = closingTag.exec(html);
+  return match ? closingTag.lastIndex : html.length;
+}
+
+function elements(html, names) {
+  const found = [];
+  let index = 0;
+  let templateDepth = 0;
+  while (index < html.length) {
+    const start = html.indexOf("<", index);
+    if (start === -1) break;
+    if (html.startsWith("<!--", start)) {
+      const end = html.indexOf("-->", start + 4);
+      index = end === -1 ? html.length : end + 3;
+      continue;
+    }
+    const match = html.slice(start).match(/^<\s*(\/?)\s*([a-z][a-z0-9:-]*)/i);
+    if (!match) {
+      index = start + 1;
+      continue;
+    }
+    const end = tagEnd(html, start);
+    if (end === html.length && html[end - 1] !== ">") break;
+    const name = match[2].toLowerCase();
+    const closing = Boolean(match[1]);
+    const tag = html.slice(start, end);
+    if (name === "template") {
+      templateDepth = closing ? Math.max(0, templateDepth - 1) : templateDepth + 1;
+      index = end;
+      continue;
+    }
+    if (templateDepth > 0) {
+      index = !closing && rawTextElements.has(name) ? rawTextEnd(html, end, name) : end;
+      continue;
+    }
+    if (closing) {
+      index = end;
+      continue;
+    }
+    if (names.has(name)) found.push({ name, tag });
+    index = rawTextElements.has(name) ? rawTextEnd(html, end, name) : end;
+  }
+  return found;
 }
 
 function executableScript(tag) {
   const type = (attribute(tag, "type") ?? "").trim().toLowerCase();
-  return !type || type === "module" || /^(?:text|application)\/(?:java|ecma)script(?:\s*;|$)/.test(type);
+  return !type || type === "module" || /^(?:text|application)\/(?:java|ecma)script$/.test(type);
 }
 
 export async function verifyDeployment(address, expectedCommit, request = fetch) {
@@ -39,14 +116,18 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
   assert.ok(commit, "The app's build commit is missing.");
   if (expectedCommit !== undefined)
     assert.equal(commit, expectedCommit, `The deployed commit is ${commit}, expected ${expectedCommit}.`);
-  const scripts = [...document.matchAll(/<script\b[^>]*>/gi)]
-    .filter(([tag]) => executableScript(tag))
-    .map(([tag]) => attribute(tag, "src"))
+  const documentElements = elements(document, new Set(["link", "script"]));
+  const scripts = documentElements
+    .filter(({ name, tag }) => name === "script" && executableScript(tag))
+    .map(({ tag }) => attribute(tag, "src"))
     .filter(Boolean)
     .map((path) => ({ path, type: /(?:text|application)\/(?:java|ecma)script/ }));
-  const stylesheets = [...document.matchAll(/<link\b[^>]*>/gi)]
-    .filter(([tag]) => (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("stylesheet"))
-    .map(([tag]) => attribute(tag, "href"))
+  const stylesheets = documentElements
+    .filter(
+      ({ name, tag }) =>
+        name === "link" && (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("stylesheet"),
+    )
+    .map(({ tag }) => attribute(tag, "href"))
     .filter(Boolean)
     .map((path) => ({ path, type: /text\/css/ }));
   const bundles = [...scripts, ...stylesheets];
@@ -57,10 +138,10 @@ export async function verifyDeployment(address, expectedCommit, request = fetch)
     assert.ok((await bundle.text()).trim(), `The app bundle ${path} is empty.`);
   }
 
-  const manifestTag = (document.match(/<link\b[^>]*>/gi) ?? []).find((tag) =>
-    (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("manifest"),
+  const manifestTag = documentElements.find(
+    ({ name, tag }) => name === "link" && (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/).includes("manifest"),
   );
-  const manifestPath = manifestTag && attribute(manifestTag, "href");
+  const manifestPath = manifestTag && attribute(manifestTag.tag, "href");
   assert.ok(manifestPath, "The app's manifest link is missing.");
   const manifest = await (await get(manifestPath, /application\/(?:manifest\+)?json/)).json();
   assert.equal(manifest.name, "Flower Care", "Unexpected app manifest.");

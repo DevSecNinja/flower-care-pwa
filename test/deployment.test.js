@@ -6,6 +6,9 @@ import { verifyDeployment, verifyWithRetry } from "../scripts/verify-deployment.
 const acceptance = "https://acceptance.example.test/";
 const commit = "a".repeat(40);
 const document = `<meta name="flower-care-commit" content="${commit}">
+<!-- <script src="/assets/commented.js"></script><link rel="stylesheet" href="/assets/commented.css"> -->
+<template><script src="/assets/template.js"></script><link rel="stylesheet" href="/assets/template.css"></template>
+<script>const text = '<link rel="stylesheet" href="/assets/raw.css">';</script>
 <flower-care></flower-care><script src="/assets/app.js"></script>
 <script type="application/json" src="/assets/inert.js"></script><link rel="stylesheet" href="/assets/app.css">
 <link href='/manifest.webmanifest' rel='manifest'>`;
@@ -52,6 +55,7 @@ test("checks only the supplied deployment, not a production hostname", async () 
   assert.deepEqual(await verifyDeployment(acceptance, commit, request), { url: acceptance, bundles: 2, commit });
   assert.ok(requested.includes(`${acceptance}icon.svg`));
   assert.ok(requested.includes(`${acceptance}icon-maskable.png`));
+  assert.ok(requested.every((url) => !/\/assets\/(?:commented|template|raw)\./.test(new URL(url).pathname)));
   assert.ok(requested.every((url) => new URL(url).origin === new URL(acceptance).origin));
 });
 
@@ -72,17 +76,42 @@ test("rejects HTTP errors, wrong apps and HTML fallbacks masquerading as assets"
 });
 
 test("requires executable scripts and actual stylesheet links", async () => {
-  for (const html of [
-    document.replace('rel="stylesheet" ', ""),
-    document.replace(
-      '<script src="/assets/app.js"></script>',
-      '<script type="application/json" src="/assets/app.js"></script>',
-    ),
+  for (const [html, reason] of [
+    [
+      document.replace('<link rel="stylesheet" href="/assets/app.css">', '<link href="/assets/app.css">'),
+      "missing stylesheet relation",
+    ],
+    [
+      document.replace(
+        '<script src="/assets/app.js"></script>',
+        '<script type="application/json" src="/assets/app.js"></script>',
+      ),
+      "inert script",
+    ],
+    [
+      document.replace(
+        '<script src="/assets/app.js"></script>',
+        '<script type="text/javascript; charset=utf-8" src="/assets/app.js"></script>',
+      ),
+      "script MIME parameters",
+    ],
+    [
+      document.replace('<script src="/assets/app.js"></script>', '<!--<script src="/assets/app.js"></script>-->'),
+      "commented script",
+    ],
+    [
+      document.replace(
+        '<link rel="stylesheet" href="/assets/app.css">',
+        '<!--<link rel="stylesheet" href="/assets/app.css">-->',
+      ),
+      "commented stylesheet",
+    ],
   ]) {
     const { request } = fixture({ "/": [html, "text/html"] });
     await assert.rejects(
       verifyDeployment(acceptance, commit, request),
       /executable JavaScript bundle is missing|stylesheet link is missing/,
+      reason,
     );
   }
 });

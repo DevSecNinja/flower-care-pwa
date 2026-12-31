@@ -14,6 +14,15 @@ class FlowerCare extends LitElement {
   constructor() {
     super();
     this.sensor = new Sensor(navigator.bluetooth, (state) => {
+      const controls = this.querySelector(".buttons");
+      if (
+        (this.sensorState?.connected || this.sensorState?.busy) &&
+        !state.connected &&
+        !state.busy &&
+        controls?.querySelector(".quiet") === document.activeElement
+      ) {
+        controls.focus();
+      }
       this.sensorState = state;
     });
     this.sensorState = this.sensor.state;
