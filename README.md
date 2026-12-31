@@ -11,11 +11,15 @@ The site is live on the owner-managed custom domain. The
 ## Use it
 
 1. Open the site over **HTTPS**, or use localhost during development.
-2. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
+2. Place the metal probe in the root zone about halfway between the stem and
+   pot edge, avoiding the stem and thick roots. Insert at least two-thirds of
+   the metal probe, leaving the plastic head above soil and exposed to the
+   plant's light. Moisten hard or dry soil first; do not force the probe.
+3. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
    sensor nearby and close other apps connected to it.
-3. Choose **Connect sensor**, then select a device named `Flower care`,
+4. Choose **Connect sensor**, then select a device named `Flower care`,
    `Flower Care`, or beginning with `HHCC` in the browser picker.
-4. Read temperature, light, soil moisture, conductivity, and battery.
+5. Read temperature, light, soil moisture, conductivity, and battery.
    **Refresh** takes another snapshot. **Disconnect** releases the probe.
 
 Readings are not continuous monitoring and are not saved between visits.

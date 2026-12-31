@@ -187,12 +187,15 @@ class FlowerCare extends LitElement {
             <p>These are sensor measurements, not plant-specific care advice. Conductivity is not a direct
               fertilizer recommendation. Check placement and soil contact before acting on a reading.</p>
           </div>
-          <ol><li><strong>Get close.</strong> Enable Bluetooth, put your probe in the soil, and keep it nearby.
-              Close other apps connected to the sensor.</li>
+          <ol><li><strong>Place the probe.</strong> Set it in the root zone, about halfway between the stem and pot edge,
+              away from the stem and thick roots. Insert at least two-thirds of the metal probe, leaving the plastic head
+              above soil and exposed to the plant's light. Moisten hard or dry soil first; never force the probe.</li>
             <li><strong>Choose your sensor.</strong> Select Connect sensor, then choose Flower care, Flower Care, or HHCC
               in the browser's Bluetooth picker. Allow Bluetooth permissions.</li>
             <li><strong>Take a fresh look.</strong> Refresh when you want another snapshot. Disconnect when finished.
               Nothing is uploaded or saved between visits.</li></ol>
+          <p class="hint">Placement guidance is based on the
+            <a href="https://www.notice-facile.com/en/manual/1991945/xiaomi+huahuacacao-flower-care-hhccjcy01hhcc">Flower Care manual</a>.</p>
         </section>
         <section class="install" aria-labelledby="install-title">
           <div><h2 id="install-title">A home for your plant check-ins.</h2>
