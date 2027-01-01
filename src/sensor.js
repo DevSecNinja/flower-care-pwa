@@ -77,7 +77,9 @@ export class Sensor {
       connected: false,
       busy: this.connecting,
       error: "",
-      warning: "The Bluetooth connection ended unexpectedly. Choose Reconnect to try again.",
+      warning: this.hasReadThisConnection
+        ? "A disconnect shortly after a reading is expected with some Flower Care sensors in this setup. Your last reading stays on screen; choose Reconnect for another."
+        : "The Bluetooth connection ended unexpectedly. Choose Reconnect to try again.",
     });
   }
 
@@ -138,6 +140,7 @@ export class Sensor {
 
   async open() {
     const { device, generation } = this;
+    this.hasReadThisConnection = false;
     try {
       if (!device.gatt) throw new Error("This device does not offer a Bluetooth GATT server.");
       this.onLinkLost = () => this.linkLost();
@@ -185,6 +188,7 @@ export class Sensor {
     const data = await (await service.getCharacteristic(UUID.data)).readValue();
     if (generation !== this.generation) return;
     const reading = { ...decodeMeasurements(data), battery: null, updated: new Date() };
+    this.hasReadThisConnection = true;
     this.update({ reading });
     try {
       const battery = decodeBattery(await (await service.getCharacteristic(UUID.battery)).readValue());
