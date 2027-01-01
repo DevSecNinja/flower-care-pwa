@@ -1,4 +1,7 @@
-import { html, LitElement } from "lit";
+import { html, LitElement, svg } from "lit";
+import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
+import { History, METRICS, statistics } from "./history.js";
 import { Sensor } from "./sensor.js";
 import "./style.css";
 
@@ -9,10 +12,29 @@ class FlowerCare extends LitElement {
     offlineReady: { state: true },
     offlineMessage: { state: true },
     installPrompt: { state: true },
+    savedHistory: { state: true },
+    selectedPlant: { state: true },
+    selectedMetric: { state: true },
+    storageError: { state: true },
+    pendingDevices: { state: true },
   };
 
   constructor() {
     super();
+    this.savedHistory = { version: 1, sensors: [] };
+    this.selectedPlant = "";
+    this.selectedMetric = "moisture";
+    this.storageError = "";
+    this.pendingDevices = new Map();
+    this.savingDevices = new Set();
+    this.lastReading = null;
+    try {
+      this.history = new History(window.localStorage);
+      this.savedHistory = this.history.load();
+      this.selectedPlant = this.savedHistory.sensors[0]?.id || "";
+    } catch (error) {
+      this.storageError = `Local history is unavailable: ${error.message}`;
+    }
     this.sensor = new Sensor(navigator.bluetooth, (state) => {
       const controls = this.querySelector(".buttons");
       if (
@@ -24,6 +46,7 @@ class FlowerCare extends LitElement {
         controls.focus();
       }
       this.sensorState = state;
+      this.captureReading(state);
     });
     this.sensorState = this.sensor.state;
     this.offline = !navigator.onLine;
@@ -45,6 +68,200 @@ class FlowerCare extends LitElement {
         this.offlineMessage = "";
       }
     };
+  }
+
+  captureReading({ deviceId, name, reading }) {
+    if (!deviceId || !reading || reading === this.lastReading) return;
+    this.lastReading = reading;
+    const pending = new Map(this.pendingDevices);
+    const previous = pending.get(deviceId);
+    const entry = { name, readings: [...(previous?.readings || [])] };
+    const index = entry.readings.findIndex((item) => item.updated.getTime() === reading.updated.getTime());
+    if (index < 0) entry.readings.push(reading);
+    else entry.readings[index] = reading;
+    pending.set(deviceId, entry);
+    this.pendingDevices = pending;
+    this.savePending(deviceId);
+  }
+
+  async savePending(deviceId, plantId, label = "") {
+    const entry = this.pendingDevices.get(deviceId);
+    if (!entry || this.savingDevices.has(deviceId)) return;
+    this.savingDevices.add(deviceId);
+    let saved = false;
+    try {
+      if (!this.history) this.history = new History(window.localStorage);
+      const current = this.history.load();
+      this.savedHistory = current;
+      if (!current.sensors.some((sensor) => sensor.id === this.selectedPlant)) {
+        this.selectedPlant = current.sensors[0]?.id || "";
+      }
+      if (plantId === undefined && !current.sensors.some((sensor) => sensor.aliases.includes(deviceId))) return;
+      this.savedHistory = await this.history.save(deviceId, entry.name, entry.readings, plantId, label);
+      if (plantId !== undefined) {
+        this.selectedPlant = this.savedHistory.sensors.find((sensor) => sensor.aliases.includes(deviceId)).id;
+      }
+      const pending = new Map(this.pendingDevices);
+      const currentEntry = pending.get(deviceId);
+      const remaining = currentEntry.readings.filter((reading) => !entry.readings.includes(reading));
+      if (remaining.length) pending.set(deviceId, { ...currentEntry, readings: remaining });
+      else pending.delete(deviceId);
+      this.pendingDevices = pending;
+      this.storageError = "";
+      saved = true;
+    } catch (error) {
+      this.storageError = `Could not save local history: ${error.message} Readings awaiting saving remain in this tab only.`;
+    } finally {
+      this.savingDevices.delete(deviceId);
+      if (saved && this.pendingDevices.has(deviceId)) this.savePending(deviceId);
+    }
+  }
+
+  async renamePlant(event) {
+    event.preventDefault();
+    try {
+      this.savedHistory = await this.history.rename(this.selectedPlant, new FormData(event.currentTarget).get("label"));
+      this.storageError = "";
+    } catch (error) {
+      this.storageError = `Could not save the plant label: ${error.message}`;
+    }
+  }
+
+  plantName(sensor, index) {
+    return `${sensor.label || sensor.name || "Plant sensor"} (plant ${index + 1})`;
+  }
+
+  sensorDisplayName(deviceId, name) {
+    return this.savedHistory.sensors.find((item) => item.aliases.includes(deviceId))?.label || name || "Plant sensor";
+  }
+
+  renderHistory() {
+    const sensors = this.savedHistory.sensors;
+    const sensor = sensors.find((item) => item.id === this.selectedPlant);
+    const readings = sensor ? [...sensor.readings].sort((a, b) => Date.parse(a.updated) - Date.parse(b.updated)) : [];
+    const metric = METRICS.find((item) => item.key === this.selectedMetric);
+    const stats = statistics(readings, metric.key);
+    const chart = readings.slice(-100);
+    const min = chart.length ? Math.min(...chart.map((reading) => reading[metric.key])) : 0;
+    const max = chart.length ? Math.max(...chart.map((reading) => reading[metric.key])) : 0;
+    const first = chart.length ? Date.parse(chart[0].updated) : 0;
+    const last = chart.length ? Date.parse(chart[chart.length - 1].updated) : 0;
+    const points = chart.map((reading, index) => {
+      const x =
+        first === last
+          ? chart.length === 1
+            ? 300
+            : 20 + (560 * index) / (chart.length - 1)
+          : 20 + (560 * (Date.parse(reading.updated) - first)) / (last - first);
+      const y = min === max ? 100 : 180 - (160 * (reading[metric.key] - min)) / (max - min);
+      return `${x},${y}`;
+    });
+    const format = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return html`
+      <section class="history" aria-labelledby="history-title">
+        <h2 id="history-title">Your plant history</h2>
+        <p>Readings are saved locally in this browser on this device for this site, not uploaded or stored on a server.
+          Other browsers, devices, and site origins do not share them. Clearing browser storage or using private browsing can erase them.
+          Bluetooth permissions or browser IDs can change; choose the right plant when an unfamiliar sensor appears.</p>
+        <p>History contains snapshots from actual reads, not continuous monitoring.</p>
+        <p class="feedback" role="alert">${this.storageError}</p>
+        ${repeat(
+          [...this.pendingDevices],
+          ([deviceId]) => deviceId,
+          ([deviceId, entry], index) => html`
+          <div class="history-choice">
+            <p><strong>${entry.name || "Plant sensor"} (unassigned sensor ${index + 1})</strong> has
+              ${entry.readings.length} unsaved snapshot(s) in this tab. Choose a new plant or explicitly associate it
+              with an existing plant. Verify the physical sensor before associating; names may be identical.</p>
+            ${
+              sensors.some((item) => item.aliases.includes(deviceId))
+                ? html`
+              <button type="button" @click=${() => this.savePending(deviceId)}>Retry saving</button>`
+                : html`
+            <form @submit=${(event) => {
+              event.preventDefault();
+              this.savePending(deviceId, null, new FormData(event.currentTarget).get("label"));
+            }}>
+              <label>Flower / plant name (optional)
+                <input name="label" maxlength="100" placeholder=${entry.name || "Plant sensor"} />
+              </label>
+              <button type="submit">Save as new plant</button>
+              <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
+            </form>
+            ${
+              sensors.length
+                ? html`
+              <form @submit=${(event) => {
+                event.preventDefault();
+                this.savePending(deviceId, new FormData(event.currentTarget).get("plant"));
+              }}>
+                <label>Existing plant
+                  <select name="plant">${sensors.map((item, i) => html`<option value=${item.id}>${this.plantName(item, i)}</option>`)}</select>
+                </label>
+                <button type="submit">Associate and save</button>
+              </form>`
+                : ""
+            }`
+            }
+          </div>`,
+        )}
+        ${
+          !sensor
+            ? html`<p>No saved readings yet. Connect a sensor and choose where to save its first snapshot.</p>`
+            : html`
+          <div class="history-controls">
+            <label>Plant
+              <select @change=${(event) => {
+                this.selectedPlant = event.target.value;
+              }}>
+                ${sensors.map(
+                  (item, i) =>
+                    html`<option value=${item.id} .selected=${item.id === this.selectedPlant}>${this.plantName(item, i)}</option>`,
+                )}
+              </select>
+            </label>
+            ${keyed(
+              sensor.id,
+              html`              <form @submit=${this.renamePlant}>
+                <label>Flower / plant name <input name="label" .value=${sensor.label} maxlength="100" placeholder=${sensor.name} /></label>
+                <button type="submit">Save label</button>
+                <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
+              </form>`,
+            )}
+            <label>Metric
+              <select .value=${this.selectedMetric} @change=${(event) => {
+                this.selectedMetric = event.target.value;
+              }}>
+                ${METRICS.map((item) => html`<option value=${item.key}>${item.label}</option>`)}
+              </select>
+            </label>
+          </div>
+          ${
+            stats
+              ? html`
+            <p>${readings.length} saved snapshot(s). ${metric.label}: latest ${format(stats.latest)} ${metric.unit},
+              minimum ${format(stats.min)} ${metric.unit}, maximum ${format(stats.max)} ${metric.unit},
+              average ${format(stats.average)} ${metric.unit}.</p>
+            ${chart.length === 1 ? html`<p>One snapshot is available; a trend needs at least two.</p>` : ""}
+            ${readings.length > chart.length ? html`<p>Graph shows the latest ${chart.length} snapshots. All ${readings.length} saved snapshots remain available below.</p>` : ""}
+            <svg class="history-graph" viewBox="0 0 600 200" role="img" aria-label="${metric.label} over time. Exact values are in the table below.">
+              <line x1="20" y1="180" x2="580" y2="180"></line>
+              <polyline points=${points.join(" ")}></polyline>
+              ${points.map((point) => {
+                const [x, y] = point.split(",");
+                return svg`<circle cx=${x} cy=${y} r="4"></circle>`;
+              })}
+            </svg>
+            <p class="graph-range">${format(min)} to ${format(max)} ${metric.unit} · ${new Date(first).toLocaleString()} to ${new Date(last).toLocaleString()}</p>
+            <details><summary>View all saved readings as a table</summary>
+              <div class="table-scroll"><table><thead><tr><th scope="col">Time</th>${METRICS.map((item) => html`<th scope="col">${item.label} (${item.unit})</th>`)}<th scope="col">Battery (%)</th></tr></thead>
+              <tbody>${[...readings].reverse().map((item) => html`<tr><td><time datetime=${item.updated}>${new Date(item.updated).toLocaleString()}</time></td>${METRICS.map(({ key }) => html`<td>${format(item[key])}</td>`)}<td>${item.battery === null ? "Unavailable" : format(item.battery)}</td></tr>`)}</tbody></table></div>
+            </details>`
+              : html`<p>No saved snapshots for this plant yet.</p>`
+          }
+        `
+        }
+      </section>`;
   }
 
   createRenderRoot() {
@@ -120,6 +337,7 @@ class FlowerCare extends LitElement {
 
   render() {
     const { connected, busy, canReconnect, name, reading, error, warning } = this.sensorState;
+    const displayName = this.sensorDisplayName(this.sensorState.deviceId, name);
     const offerReconnect = canReconnect && !connected;
     const supported = Boolean(navigator.bluetooth) && window.isSecureContext;
     const number = (value) => (value === undefined || value === null ? "--" : value.toLocaleString());
@@ -152,7 +370,7 @@ class FlowerCare extends LitElement {
             <h2 id="connection-title">A moment of connection</h2>
             <p>No account, no hub, no cloud. Just your plant sensor and Bluetooth.</p>
             <p class="status" role="status"><span class=${connected ? "dot connected" : "dot"}></span>
-              ${busy ? "Reading your sensor..." : connected ? `Connected to ${name}` : canReconnect ? `Not connected to ${name}` : "Ready when you are"}</p>
+              ${busy ? "Reading your sensor..." : connected ? `Connected to ${displayName}` : canReconnect ? `Not connected to ${displayName}` : "Ready when you are"}</p>
             <div class="buttons" role="group" aria-label="Sensor controls" tabindex="-1">
               <button type="button" class=${offerReconnect ? "" : "primary"} @click=${() => this.sensor.connect()}
                 ?disabled=${busy || !supported}>${connected || canReconnect ? "Choose sensor" : "Connect sensor"}</button>
@@ -190,13 +408,14 @@ class FlowerCare extends LitElement {
           <div class="reading-footer">
             <p>${
               reading
-                ? html`Read from ${name} at <time datetime=${reading.updated.toISOString()}>${reading.updated.toLocaleString()}</time>.
+                ? html`Read from ${displayName} at <time datetime=${reading.updated.toISOString()}>${reading.updated.toLocaleString()}</time>.
               Readings are snapshots, not continuous monitoring.`
                 : "Real readings will appear here. No sample data is shown."
             }</p>
             <p>Sensor battery <strong>${number(reading?.battery)}${reading?.battery != null ? "%" : ""}</strong></p>
           </div>
         </section>
+        ${this.renderHistory()}
         <section class="guide" aria-labelledby="guide-title">
           <div><p class="eyebrow">SMALL SENSOR, SIMPLE ROUTINE</p><h2 id="guide-title">From pot to perspective.</h2>
             <p>Works with compatible Xiaomi Mi Flora / HHCC Flower Care Bluetooth Low Energy probes
@@ -212,7 +431,7 @@ class FlowerCare extends LitElement {
               in the browser's Bluetooth picker. Allow Bluetooth permissions.</li>
             <li><strong>Take a fresh look.</strong> Refresh when you want another snapshot. If the connection ends,
               your last reading stays on screen and Reconnect tries the same sensor again. Disconnect when finished.
-              Nothing is uploaded or saved between visits.</li></ol>
+              Readings stay in this browser's local storage.</li></ol>
           <p class="hint">Placement guidance is based on the
             <a href="https://www.notice-facile.com/en/manual/1991945/xiaomi+huahuacacao-flower-care-hhccjcy01hhcc">Flower Care manual</a>.</p>
         </section>
@@ -226,7 +445,13 @@ class FlowerCare extends LitElement {
           ${this.installPrompt ? html`<button type="button" @click=${this.install}>Install Flower Care</button>` : ""}
         </section>
       </main>
-      <footer>Made for quieter plant care. <span>Local Bluetooth &middot; No accounts &middot; No tracking</span></footer>
+      <footer>
+        <span>Made for quieter plant care.</span>
+        <a class="repo-link" href="https://github.com/DevSecNinja/flower-care-pwa" target="_blank" rel="noopener noreferrer">
+          View source on GitHub <span>(opens in a new tab)</span>
+        </a>
+        <span>Local Bluetooth &middot; No accounts &middot; No tracking</span>
+      </footer>
     `;
   }
 }
