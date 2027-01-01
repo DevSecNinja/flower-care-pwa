@@ -127,6 +127,37 @@ test("unavailable locks reject writes and preserve existing storage", async () =
   assert.equal(storage.getItem(HISTORY_KEY), before);
 });
 
+test("clearing one plant's history keeps other plants, its label and its sensor association", async () => {
+  const { storage, history } = fixture();
+  const fern = (await history.save("device-a", "Flower care", [reading()], null, "Fern")).sensors[0].id;
+  await history.save("device-a", "Flower care", [reading(new Date("2026-01-02T12:00:00Z"))]);
+  await history.save("device-b", "Flower care", [reading()], null, "Rose");
+  const rose = structuredClone(history.load().sensors[1]);
+
+  const cleared = await history.clearReadings(fern);
+  assert.deepEqual(cleared.sensors[0].readings, []);
+  assert.equal(cleared.sensors[0].label, "Fern");
+  assert.deepEqual(cleared.sensors[0].aliases, ["device-a"]);
+  assert.deepEqual(cleared.sensors[1], rose);
+  assert.deepEqual(new History(storage).load(), cleared);
+
+  const next = await history.save("device-a", "Flower care", [reading(new Date("2026-02-01T12:00:00Z"))]);
+  assert.equal(next.sensors.length, 2);
+  assert.deepEqual(
+    next.sensors[0].readings.map(({ updated }) => updated),
+    ["2026-02-01T12:00:00.000Z"],
+  );
+});
+
+test("clearing an unknown plant or without locks leaves storage unchanged", async () => {
+  const { storage, history } = fixture();
+  await history.save("device-a", "Sensor", [reading()], null);
+  const before = storage.getItem(HISTORY_KEY);
+  await assert.rejects(history.clearReadings("missing"), /no longer in saved history/);
+  await assert.rejects(new History(storage, () => "id", null).clearReadings("id-1"), /Web Locks/);
+  assert.equal(storage.getItem(HISTORY_KEY), before);
+});
+
 test("shared periods filter selected plants inclusively, sort snapshots and leave saved data unchanged", () => {
   const now = Date.parse("2026-02-01T12:00:00Z");
   const day = 24 * 60 * 60 * 1000;

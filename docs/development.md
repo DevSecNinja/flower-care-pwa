@@ -44,14 +44,14 @@ Lit supplies native web components without a server-side framework or routing
 stack. Vite builds the app, and Node's built-in test runner avoids another test
 framework dependency.
 
-| File                                                                        | Responsibility                                                             |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [`src/app.js`](../src/app.js)                                               | App UI, connection controls, plant selection, history, and installation    |
-| [`src/sensor.js`](../src/sensor.js)                                         | Bluetooth lifecycle and measurement decoding                               |
-| [`src/history.js`](../src/history.js)                                       | Validated browser-local snapshots, plant labels, Web Locks, and statistics |
-| [`src/style.css`](../src/style.css) / [`src/tokens.css`](../src/tokens.css) | Layout, typography, and design tokens                                      |
-| [`scripts/build-shell.js`](../scripts/build-shell.js)                       | Build metadata, install icons, and the versioned offline shell             |
-| [`test/`](../test/)                                                         | Unit tests and synthetic fixtures                                          |
+| File                                                                        | Responsibility                                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [`src/app.js`](../src/app.js)                                               | App UI, connection controls, plant selection, history, and installation                      |
+| [`src/sensor.js`](../src/sensor.js)                                         | Bluetooth lifecycle and measurement decoding                                                 |
+| [`src/history.js`](../src/history.js)                                       | Validated browser-local snapshots, plant labels, history clearing, Web Locks, and statistics |
+| [`src/style.css`](../src/style.css) / [`src/tokens.css`](../src/tokens.css) | Layout, typography, and design tokens                                                        |
+| [`scripts/build-shell.js`](../scripts/build-shell.js)                       | Build metadata, install icons, and the versioned offline shell                               |
+| [`test/`](../test/)                                                         | Unit tests and synthetic fixtures                                                            |
 
 ### Sensor protocol
 

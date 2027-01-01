@@ -232,4 +232,18 @@ export class History {
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return history;
   }
+
+  clearReadings(plantId) {
+    return this.update(() => this.clearReadingsLocked(plantId));
+  }
+
+  // Keeps the plant, its label and its sensor IDs so the same probe keeps saving here.
+  clearReadingsLocked(plantId) {
+    const history = this.load();
+    const sensor = history.sensors.find((item) => item.id === plantId);
+    if (!sensor) throw new Error("This plant is no longer in saved history.");
+    sensor.readings = [];
+    this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
+    return history;
+  }
 }

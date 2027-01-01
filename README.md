@@ -24,7 +24,8 @@ _Current app UI with synthetic demo readings, not real plant data._
 
 - **Read the essentials:** soil moisture, temperature, light, conductivity, and battery.
 - **Keep a local history:** name plants, save snapshots, and compare selected
-  plants across four measurement graphs. Use multiple probes one at a time.
+  plants across four measurement graphs. Use multiple probes one at a time, and
+  clear a plant's history when its sensor moves to a new plant.
 - **Take it offline:** install the PWA from your browser. Once the app confirms its
   offline shell is ready, supported browsers can take Bluetooth readings offline.
 
