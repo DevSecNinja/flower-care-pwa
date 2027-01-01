@@ -356,6 +356,37 @@ test("a failed reconnect keeps the last reading and can be retried", async () =>
   assert.equal(sensor.state.error, "");
 });
 
+test("choosing the same sensor again keeps its last reading while a new handshake fails", async () => {
+  const handshake = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let attempts = 0;
+  const { sensor, loseLink } = fixture({
+    async connect() {
+      if (++attempts === 2) {
+        started.resolve();
+        await handshake.promise;
+      }
+    },
+  });
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+
+  const pending = sensor.connect();
+  await started.promise;
+  assert.equal(sensor.state.busy, true);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+  assert.equal(sensor.state.reading, previous);
+
+  handshake.reject(new DOMException("Connection unavailable", "NetworkError"));
+  await pending;
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /Connection unavailable/);
+});
+
 test("a cancelled reconnect closes its late connection and keeps the last reading", async () => {
   const handshake = Promise.withResolvers();
   let attempts = 0;
