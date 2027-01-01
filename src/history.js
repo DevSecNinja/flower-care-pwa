@@ -28,11 +28,7 @@ function validHistory(value) {
         Array.isArray(sensor.aliases) &&
         sensor.aliases.length > 0 &&
         sensor.aliases.every((alias) => typeof alias === "string" && alias.length > 0) &&
-        (sensor.clearedAt === undefined ||
-          (typeof sensor.clearedAt === "string" && Number.isFinite(Date.parse(sensor.clearedAt)))) &&
-        (sensor.clearedLater === undefined ||
-          (Array.isArray(sensor.clearedLater) &&
-            sensor.clearedLater.every((time) => typeof time === "string" && Number.isFinite(Date.parse(time))))) &&
+        (sensor.clears === undefined || (Number.isInteger(sensor.clears) && sensor.clears >= 0)) &&
         Array.isArray(sensor.readings) &&
         new Set(sensor.readings.map((reading) => JSON.stringify([reading?.deviceId, reading?.updated]))).size ===
           sensor.readings.length &&
@@ -185,6 +181,26 @@ export class History {
     return this.locks.request(HISTORY_KEY, operation);
   }
 
+  // Records how often the plant was cleared when a reading is measured, so saving can reject readings from
+  // before a later clear. A battery update repeats its measurement's timestamp and keeps that measurement's count.
+  stamp(deviceId, reading) {
+    const time = reading.updated.getTime();
+    const last = this.lastStamp;
+    // Unstamped readings, such as those from a sensor not yet linked to a plant, are treated as current.
+    let clears;
+    if (last?.deviceId === deviceId && last.time === time) clears = last.clears;
+    else {
+      try {
+        const sensor = this.load().sensors.find((item) => item.aliases.includes(deviceId));
+        clears = sensor ? (sensor.clears ?? 0) : undefined;
+      } catch {
+        // Saving reports unreadable history.
+      }
+    }
+    this.lastStamp = { deviceId, time, clears };
+    return { ...reading, clears };
+  }
+
   save(deviceId, name, readings, plantId, label = "") {
     return this.update(() => this.saveLocked(deviceId, name, readings, plantId, label));
   }
@@ -204,17 +220,11 @@ export class History {
       sensor.aliases.push(deviceId);
     }
     for (const reading of readings) {
-      const updated = reading.updated.toISOString();
-      // Snapshots taken before a clear (such as a late battery update) must not bring cleared history back.
-      if (
-        sensor.clearedAt &&
-        (reading.updated.getTime() <= Date.parse(sensor.clearedAt) || sensor.clearedLater?.includes(updated))
-      ) {
-        continue;
-      }
+      // Readings measured before a clear, such as a late battery update, must not bring cleared history back.
+      if (reading.clears !== undefined && reading.clears < (sensor.clears ?? 0)) continue;
       const snapshot = {
         deviceId,
-        updated,
+        updated: reading.updated.toISOString(),
         ...Object.fromEntries(METRICS.map(({ key }) => [key, reading[key]])),
         battery: reading.battery,
       };
@@ -246,23 +256,17 @@ export class History {
     return history;
   }
 
-  clearReadings(plantId, now) {
-    return this.update(() => this.clearReadingsLocked(plantId, now));
+  clearReadings(plantId) {
+    return this.update(() => this.clearReadingsLocked(plantId));
   }
 
   // Keeps the plant, its label and its sensor IDs so the same probe keeps saving here.
-  clearReadingsLocked(plantId, now = Date.now()) {
+  clearReadingsLocked(plantId) {
     const history = this.load();
     const sensor = history.sensors.find((item) => item.id === plantId);
     if (!sensor) throw new Error("This plant is no longer in saved history.");
-    // A device clock moved back can leave cleared snapshots stamped after the cutoff. Remember those exactly,
-    // so late updates to them stay cleared while new readings at the current time still save.
-    const later = [...(sensor.clearedLater ?? []), ...sensor.readings.map(({ updated }) => updated)].filter(
-      (updated) => Date.parse(updated) > now,
-    );
-    sensor.clearedAt = new Date(now).toISOString();
-    if (later.length) sensor.clearedLater = [...new Set(later)];
-    else delete sensor.clearedLater;
+    // A clear count instead of a time cutoff keeps this correct when the device clock changes.
+    sensor.clears = (sensor.clears ?? 0) + 1;
     sensor.readings = [];
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return history;
