@@ -122,6 +122,17 @@ function fixture({ batteryError, serviceError, wait = async () => {}, connect } 
   };
 }
 
+async function waitForMockStart(started, pending) {
+  const result = await Promise.race([
+    started.promise.then(() => "started"),
+    pending.then(
+      () => "settled",
+      () => "settled",
+    ),
+  ]);
+  assert.equal(result, "started", "The connection attempt settled before the mock handshake started.");
+}
+
 test("connects with proven UUIDs, enables live mode, waits, reads and refreshes", async () => {
   const waits = [];
   const { sensor, writes, disconnects } = fixture({ wait: async (ms) => waits.push(ms) });
@@ -198,14 +209,16 @@ test("chooser cancellation and unavailable Bluetooth are actionable", async () =
 
 test("serializes operations and discards a read disconnected during the sensor delay", async () => {
   let resume;
+  const started = Promise.withResolvers();
   const { sensor, requests } = fixture({
     wait: () =>
       new Promise((resolve) => {
+        started.resolve();
         resume = resolve;
       }),
   });
   const pending = sensor.connect();
-  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  await waitForMockStart(started, pending);
   await sensor.connect();
   await sensor.refresh();
   assert.equal(requests(), 1);
@@ -219,14 +232,16 @@ test("serializes operations and discards a read disconnected during the sensor d
 
 test("a connection resolving after disconnect is closed instead of resurrected", async () => {
   let resume;
+  const started = Promise.withResolvers();
   const { sensor, device } = fixture({
     connect: () =>
       new Promise((resolve) => {
+        started.resolve();
         resume = resolve;
       }),
   });
   const pending = sensor.connect();
-  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  await waitForMockStart(started, pending);
   sensor.disconnect();
   resume();
   await pending;

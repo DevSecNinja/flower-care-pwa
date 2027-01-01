@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -36,6 +37,26 @@ test("headers-only and worker-template-only changes get separate offline caches"
   const version = (worker) => worker.match(/const CACHE = "([^"]+)"/)[1];
   const initial = await build();
   assert.equal(version(await build()), version(initial));
+  assert.deepEqual(JSON.parse(initial.match(/const ASSETS = (\[[^\n]*\]);/)[1]), [
+    "/",
+    "/app.js",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/icon-maskable.png",
+  ]);
+  const integrity = JSON.parse(initial.match(/const INTEGRITY = (\{[^\n]*\});/)[1]);
+  assert.equal(
+    integrity["/"],
+    `sha256-${createHash("sha256")
+      .update(await readFile(new URL("index.html", root)))
+      .digest("base64")}`,
+  );
+  assert.equal(
+    integrity["/app.js"],
+    `sha256-${createHash("sha256")
+      .update(await readFile(new URL("app.js", root)))
+      .digest("base64")}`,
+  );
   await writeFile(new URL("_headers", root), "/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n");
   const headersChanged = await build();
   assert.notEqual(version(headersChanged), version(initial));

@@ -23,21 +23,36 @@ export async function buildShell(
   const directory = fileURLToPath(root);
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const assets = entries
-    .filter((entry) => entry.isFile() && !["sw.js", "_headers"].includes(entry.name))
+    .filter((entry) => entry.isFile() && !["index.html", "sw.js", "_headers"].includes(entry.name))
     .map((entry) => `/${relative(directory, join(entry.parentPath, entry.name)).replaceAll("\\", "/")}`)
     .sort();
+  const precache = ["/", ...assets];
+  const assetPath = (asset) => (asset === "/" ? index : new URL(`.${asset}`, root));
+  const integrity = Object.fromEntries(
+    await Promise.all(
+      precache.map(async (asset) => [
+        asset,
+        `sha256-${createHash("sha256")
+          .update(await readFile(assetPath(asset)))
+          .digest("base64")}`,
+      ]),
+    ),
+  );
   const template = await readFile(templatePath, "utf8");
   const hash = createHash("sha256");
   hash.update(template);
   hash.update(await readFile(new URL("_headers", root)));
-  for (const asset of assets) {
+  for (const asset of precache) {
     hash.update(asset);
-    hash.update(await readFile(new URL(`.${asset}`, root)));
+    hash.update(await readFile(assetPath(asset)));
   }
   const version = hash.digest("hex").slice(0, 16);
   await writeFile(
     new URL("sw.js", root),
-    template.replace("__VERSION__", version).replace('["__ASSETS__"]', JSON.stringify(["/", ...assets])),
+    template
+      .replace("__VERSION__", version)
+      .replace("__INTEGRITY__", JSON.stringify(integrity))
+      .replace('["__ASSETS__"]', JSON.stringify(precache)),
   );
 }
 

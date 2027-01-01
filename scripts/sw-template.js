@@ -1,9 +1,14 @@
 const CACHE = "flower-care-__VERSION__";
 const ASSETS = ["__ASSETS__"];
+const INTEGRITY = __INTEGRITY__;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((asset) => new Request(asset, { cache: "reload" })))),
+    caches
+      .open(CACHE)
+      .then((cache) =>
+        cache.addAll(ASSETS.map((asset) => new Request(asset, { cache: "reload", integrity: INTEGRITY[asset] }))),
+      ),
   );
 });
 
