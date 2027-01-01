@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.3.1...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* **history:** clear a plant's saved history ([#32](https://github.com/DevSecNinja/flower-care-pwa/issues/32)) ([89a36a6](https://github.com/DevSecNinja/flower-care-pwa/commit/89a36a657550513674dcb5af0d46173ca4ad2637))
+
 ## [0.3.1](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.3.0...v0.3.1) (2027-01-01)
 
 
