@@ -1,7 +1,7 @@
 import { html, LitElement, svg } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
-import { History, METRICS, statistics } from "./history.js";
+import { chartGeometry, History, historySeries, METRICS, statistics } from "./history.js";
 import { Sensor } from "./sensor.js";
 import "./style.css";
 
@@ -14,7 +14,10 @@ class FlowerCare extends LitElement {
     installPrompt: { state: true },
     savedHistory: { state: true },
     selectedPlant: { state: true },
-    selectedMetric: { state: true },
+    selectedPlants: { state: true },
+    historyRange: { state: true },
+    activeSnapshot: { state: true },
+    chartWidth: { state: true },
     storageError: { state: true },
     pendingDevices: { state: true },
   };
@@ -23,7 +26,15 @@ class FlowerCare extends LitElement {
     super();
     this.savedHistory = { version: 1, sensors: [] };
     this.selectedPlant = "";
-    this.selectedMetric = "moisture";
+    this.selectedPlants = new Set();
+    this.historyRange = "all";
+    this.activeSnapshot = null;
+    this.chartWidth = 720;
+    // Draw charts at their rendered width so labels stay readable and tick counts fit.
+    this.chartResize = new globalThis.ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (width) this.chartWidth = Math.max(280, width);
+    });
     this.storageError = "";
     this.pendingDevices = new Map();
     this.savingDevices = new Set();
@@ -32,6 +43,7 @@ class FlowerCare extends LitElement {
       this.history = new History(window.localStorage);
       this.savedHistory = this.history.load();
       this.selectedPlant = this.savedHistory.sensors[0]?.id || "";
+      this.selectedPlants = new Set(this.savedHistory.sensors.map((sensor) => sensor.id));
     } catch (error) {
       this.storageError = `Local history is unavailable: ${error.message}`;
     }
@@ -100,6 +112,7 @@ class FlowerCare extends LitElement {
       this.savedHistory = await this.history.save(deviceId, entry.name, entry.readings, plantId, label);
       if (plantId !== undefined) {
         this.selectedPlant = this.savedHistory.sensors.find((sensor) => sensor.aliases.includes(deviceId)).id;
+        this.selectedPlants = new Set([...this.selectedPlants, this.selectedPlant]);
       }
       const pending = new Map(this.pendingDevices);
       const currentEntry = pending.get(deviceId);
@@ -135,27 +148,106 @@ class FlowerCare extends LitElement {
     return this.savedHistory.sensors.find((item) => item.aliases.includes(deviceId))?.label || name || "Plant sensor";
   }
 
+  plantStyle(sensor) {
+    const index = this.savedHistory.sensors.findIndex((item) => item.id === sensor.id);
+    const colors = ["#245b47", "#a34222", "#315fa0", "#78459a", "#796000", "#00747b"];
+    return {
+      color: colors[index % colors.length],
+      dash: index < colors.length ? "" : `${4 + Math.floor(index / colors.length) * 2} 4`,
+    };
+  }
+
+  renderHistoryGraph(metric, series) {
+    const width = this.chartWidth;
+    const chart = chartGeometry(series, metric.key, width);
+    const tickLabel = (value) =>
+      value.toLocaleString(undefined, {
+        minimumFractionDigits: Number.isInteger(chart.yStep) ? 0 : 1,
+        maximumFractionDigits: 2,
+      });
+    const clock = chart && chart.xStep < 24 * 60 * 60 * 1000;
+    const multiYear = chart && new Date(chart.first).getFullYear() !== new Date(chart.last).getFullYear();
+    const format = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    const name = (sensor) => this.plantName(sensor, this.savedHistory.sensors.indexOf(sensor));
+    const pointLabel = (sensor, reading) =>
+      `${name(sensor)}, ${new Date(reading.updated).toLocaleString()}: ${format(reading[metric.key])} ${metric.unit}`;
+    const active = series.find(
+      ({ sensor, readings }) =>
+        sensor.id === this.activeSnapshot?.plantId && readings.includes(this.activeSnapshot.reading),
+    );
+    return html`
+      <article class="history-chart" aria-labelledby="chart-${metric.key}">
+        <h3 id="chart-${metric.key}">${metric.label} (${metric.unit})</h3>
+        ${
+          chart
+            ? html`
+          <ul class="graph-legend" aria-label="${metric.label} plant legend">
+            ${series.map(({ sensor, readings }) => {
+              const style = this.plantStyle(sensor);
+              const stats = statistics(readings, metric.key);
+              return html`<li>
+                <svg width="32" height="12" aria-hidden="true"><line x1="0" y1="6" x2="32" y2="6" stroke=${style.color} stroke-width="3" stroke-dasharray=${style.dash}></line></svg>
+                <span><strong>${name(sensor)}</strong>:
+                  ${stats ? html`latest ${format(stats.latest)}, min ${format(stats.min)}, max ${format(stats.max)}, average ${format(stats.average)} ${metric.unit}` : "No snapshots in this period"}
+                </span>
+              </li>`;
+            })}
+          </ul>
+          <div class="graph-scroll">
+            <svg class="history-graph" viewBox="0 0 ${width} 250" role="group" aria-label="${metric.label} over time. Focus or select a point for its exact reading.">
+              ${chart.yTicks.map(
+                ({ value, y }) => svg`
+                  <line x1=${chart.plot.left} y1=${y} x2=${chart.plot.right} y2=${y}></line>
+                  <text class="y-tick" x=${chart.plot.left - 10} y=${y + 4} text-anchor="end">${tickLabel(value)}</text>`,
+              )}
+              ${chart.xTicks.map(({ time, x }) => {
+                const date = new Date(time);
+                const day = date.toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  year: multiYear ? "numeric" : undefined,
+                });
+                const seconds = chart.xStep < 60 * 1000 ? "2-digit" : undefined;
+                return svg`
+                  <line x1=${x} y1=${chart.plot.bottom} x2=${x} y2=${chart.plot.bottom + 6}></line>
+                  <text class="x-tick" x=${x} y="215" text-anchor="middle">${clock ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: seconds }) : day}</text>
+                  ${clock ? svg`<text x=${x} y="234" text-anchor="middle">${day}</text>` : ""}`;
+              })}
+              ${chart.series.map(({ sensor, points }) => {
+                const style = this.plantStyle(sensor);
+                return svg`
+                  <polyline points=${points.map(({ x, y }) => `${x},${y}`).join(" ")} stroke=${style.color} stroke-dasharray=${style.dash}></polyline>
+                  ${points.map(({ x, y, reading }) => {
+                    const select = () => {
+                      this.activeSnapshot = { plantId: sensor.id, reading };
+                    };
+                    return svg`<circle cx=${x} cy=${y} r="5" fill=${style.color}
+                      tabindex="0" role="button" aria-label=${pointLabel(sensor, reading)}
+                      @mouseenter=${select} @focus=${select} @click=${select}
+                      @keydown=${(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          select();
+                        }
+                      }}><title>${pointLabel(sensor, reading)}</title></circle>`;
+                  })}`;
+              })}
+            </svg>
+          </div>
+          <p class="graph-reading" role="status">${active ? pointLabel(active.sensor, this.activeSnapshot.reading) : "Hover, focus, or tap a point for its exact date and value."}</p>
+          ${series.some(({ readings }) => readings.length === 1) ? html`<p class="hint">Plants with one snapshot show a single point; a trend needs at least two.</p>` : ""}`
+            : html`<p>${series.length ? "No saved snapshots in this period." : "Select at least one plant to view its history."}</p>`
+        }
+      </article>`;
+  }
+
   renderHistory() {
     const sensors = this.savedHistory.sensors;
     const sensor = sensors.find((item) => item.id === this.selectedPlant);
-    const readings = sensor ? [...sensor.readings].sort((a, b) => Date.parse(a.updated) - Date.parse(b.updated)) : [];
-    const metric = METRICS.find((item) => item.key === this.selectedMetric);
-    const stats = statistics(readings, metric.key);
-    const chart = readings.slice(-100);
-    const min = chart.length ? Math.min(...chart.map((reading) => reading[metric.key])) : 0;
-    const max = chart.length ? Math.max(...chart.map((reading) => reading[metric.key])) : 0;
-    const first = chart.length ? Date.parse(chart[0].updated) : 0;
-    const last = chart.length ? Date.parse(chart[chart.length - 1].updated) : 0;
-    const points = chart.map((reading, index) => {
-      const x =
-        first === last
-          ? chart.length === 1
-            ? 300
-            : 20 + (560 * index) / (chart.length - 1)
-          : 20 + (560 * (Date.parse(reading.updated) - first)) / (last - first);
-      const y = min === max ? 100 : 180 - (160 * (reading[metric.key] - min)) / (max - min);
-      return `${x},${y}`;
-    });
+    const series = historySeries(sensors, this.selectedPlants, this.historyRange);
+    const readings = series
+      .flatMap(({ sensor, readings }) => readings.map((reading) => ({ sensor, reading })))
+      .toSorted((a, b) => Date.parse(b.reading.updated) - Date.parse(a.reading.updated));
     const format = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
     return html`
       <section class="history" aria-labelledby="history-title">
@@ -210,7 +302,7 @@ class FlowerCare extends LitElement {
             ? html`<p>No saved readings yet. Connect a sensor and choose where to save its first snapshot.</p>`
             : html`
           <div class="history-controls">
-            <label>Plant
+            <label>Plant to rename
               <select @change=${(event) => {
                 this.selectedPlant = event.target.value;
               }}>
@@ -228,37 +320,46 @@ class FlowerCare extends LitElement {
                 <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
               </form>`,
             )}
-            <label>Metric
-              <select .value=${this.selectedMetric} @change=${(event) => {
-                this.selectedMetric = event.target.value;
-              }}>
-                ${METRICS.map((item) => html`<option value=${item.key}>${item.label}</option>`)}
-              </select>
-            </label>
           </div>
-          ${
-            stats
-              ? html`
-            <p>${readings.length} saved snapshot(s). ${metric.label}: latest ${format(stats.latest)} ${metric.unit},
-              minimum ${format(stats.min)} ${metric.unit}, maximum ${format(stats.max)} ${metric.unit},
-              average ${format(stats.average)} ${metric.unit}.</p>
-            ${chart.length === 1 ? html`<p>One snapshot is available; a trend needs at least two.</p>` : ""}
-            ${readings.length > chart.length ? html`<p>Graph shows the latest ${chart.length} snapshots. All ${readings.length} saved snapshots remain available below.</p>` : ""}
-            <svg class="history-graph" viewBox="0 0 600 200" role="img" aria-label="${metric.label} over time. Exact values are in the table below.">
-              <line x1="20" y1="180" x2="580" y2="180"></line>
-              <polyline points=${points.join(" ")}></polyline>
-              ${points.map((point) => {
-                const [x, y] = point.split(",");
-                return svg`<circle cx=${x} cy=${y} r="4"></circle>`;
-              })}
-            </svg>
-            <p class="graph-range">${format(min)} to ${format(max)} ${metric.unit} · ${new Date(first).toLocaleString()} to ${new Date(last).toLocaleString()}</p>
-            <details><summary>View all saved readings as a table</summary>
-              <div class="table-scroll"><table><thead><tr><th scope="col">Time</th>${METRICS.map((item) => html`<th scope="col">${item.label} (${item.unit})</th>`)}<th scope="col">Battery (%)</th></tr></thead>
-              <tbody>${[...readings].reverse().map((item) => html`<tr><td><time datetime=${item.updated}>${new Date(item.updated).toLocaleString()}</time></td>${METRICS.map(({ key }) => html`<td>${format(item[key])}</td>`)}<td>${item.battery === null ? "Unavailable" : format(item.battery)}</td></tr>`)}</tbody></table></div>
-            </details>`
-              : html`<p>No saved snapshots for this plant yet.</p>`
-          }
+          <fieldset class="plant-selection">
+            <legend>Plants to compare</legend>
+            ${sensors.map(
+              (item, index) => html`
+              <label><input type="checkbox" .checked=${this.selectedPlants.has(item.id)} @change=${(event) => {
+                const selected = new Set(this.selectedPlants);
+                if (event.target.checked) selected.add(item.id);
+                else selected.delete(item.id);
+                this.selectedPlants = selected;
+                this.activeSnapshot = null;
+              }} />${this.plantName(item, index)}</label>`,
+            )}
+          </fieldset>
+          <div class="history-controls" role="group" aria-label="History period">
+            ${[
+              ["7", "7 days"],
+              ["30", "30 days"],
+              ["all", "All history"],
+            ].map(
+              ([range, label]) => html`
+              <button type="button" aria-pressed=${this.historyRange === range} @click=${() => {
+                this.historyRange = range;
+                this.activeSnapshot = null;
+              }}>${label}</button>`,
+            )}
+          </div>
+          <p>${readings.length} saved snapshot(s) for the selected plants and period.
+            Lines connect saved snapshots, not continuous measurements. Each graph has its own value scale.
+            Hover, focus, or tap points for exact readings, or use the table below.</p>
+          ${METRICS.map((metric) => this.renderHistoryGraph(metric, series))}
+          <details><summary>View saved readings as a table</summary>
+            <p>Select All history to see every saved reading for the selected plants.</p>
+            <div class="table-scroll"><table>
+              <caption>Selected plants, ${this.historyRange === "all" ? "all history" : `past ${this.historyRange} days`}. Newest first.</caption>
+              <thead><tr><th scope="col">Plant</th><th scope="col">Time</th>${METRICS.map((item) => html`<th scope="col">${item.label} (${item.unit})</th>`)}<th scope="col">Battery (%)</th></tr></thead>
+              <tbody>${readings.map(({ sensor, reading }) => html`<tr><th scope="row">${this.plantName(sensor, sensors.indexOf(sensor))}</th><td><time datetime=${reading.updated}>${new Date(reading.updated).toLocaleString()}</time></td>${METRICS.map(({ key }) => html`<td>${format(reading[key])}</td>`)}<td>${reading.battery === null ? "Unavailable" : format(reading.battery)}</td></tr>`)}</tbody>
+            </table></div>
+            ${readings.length ? "" : html`<p>No saved readings for this selection.</p>`}
+          </details>
         `
         }
       </section>`;
@@ -266,6 +367,14 @@ class FlowerCare extends LitElement {
 
   createRenderRoot() {
     return this;
+  }
+
+  updated() {
+    const graph = this.querySelector(".graph-scroll");
+    if (graph === this.observedGraph) return;
+    this.chartResize.disconnect();
+    this.observedGraph = graph;
+    if (graph) this.chartResize.observe(graph);
   }
 
   connectedCallback() {
@@ -278,6 +387,8 @@ class FlowerCare extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.chartResize.disconnect();
+    this.observedGraph = undefined;
     window.removeEventListener("online", this.networkChanged);
     window.removeEventListener("offline", this.networkChanged);
     window.removeEventListener("beforeinstallprompt", this.beforeInstall);
