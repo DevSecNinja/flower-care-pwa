@@ -432,8 +432,6 @@ class FlowerCare extends LitElement {
             <li><strong>Take a fresh look.</strong> Refresh when you want another snapshot. If the connection ends,
               your last reading stays on screen and Reconnect tries the same sensor again. Disconnect when finished.
               Readings stay in this browser's local storage.</li></ol>
-          <p class="hint">Placement guidance is based on the
-            <a href="https://www.notice-facile.com/en/manual/1991945/xiaomi+huahuacacao-flower-care-hhccjcy01hhcc">Flower Care manual</a>.</p>
         </section>
         <section class="install" aria-labelledby="install-title">
           <div><h2 id="install-title">A home for your plant check-ins.</h2>
