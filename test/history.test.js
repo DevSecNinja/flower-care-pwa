@@ -167,6 +167,9 @@ test("snapshots taken before a clear, such as a late battery update, are not sav
     fresh.sensors[0].readings.map(({ updated }) => updated),
     ["2026-01-01T00:00:01.000Z"],
   );
+  await history.clearReadings(fern, Date.parse("2026-01-02T00:00:00Z"));
+  const again = await history.save("device-a", "Flower care", [{ ...ahead, battery: 70 }]);
+  assert.deepEqual(again.sensors[0].readings, []);
 });
 
 test("clearing an unknown plant or without locks leaves storage unchanged", async () => {

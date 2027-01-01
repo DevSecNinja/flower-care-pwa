@@ -257,9 +257,11 @@ export class History {
     if (!sensor) throw new Error("This plant is no longer in saved history.");
     // A device clock moved back can leave cleared snapshots stamped after the cutoff. Remember those exactly,
     // so late updates to them stay cleared while new readings at the current time still save.
-    const later = sensor.readings.filter((reading) => Date.parse(reading.updated) > now).map(({ updated }) => updated);
+    const later = [...(sensor.clearedLater ?? []), ...sensor.readings.map(({ updated }) => updated)].filter(
+      (updated) => Date.parse(updated) > now,
+    );
     sensor.clearedAt = new Date(now).toISOString();
-    if (later.length) sensor.clearedLater = later;
+    if (later.length) sensor.clearedLater = [...new Set(later)];
     else delete sensor.clearedLater;
     sensor.readings = [];
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
