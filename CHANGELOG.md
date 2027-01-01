@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **history:** show stacked per-metric graphs for selected plants ([#23](https://github.com/DevSecNinja/flower-care-pwa/issues/23)) ([9645410](https://github.com/DevSecNinja/flower-care-pwa/commit/9645410cd3649dd24e349a31808f95e609198084))
+
 ## [0.2.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.1.0...v0.2.0) (2027-01-01)
 
 
