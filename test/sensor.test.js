@@ -44,7 +44,9 @@ function fixture({ batteryError, serviceError, wait = async () => {}, connect } 
   const writes = [];
   let data = sample();
   let requests = 0;
+  let disconnects = 0;
   const device = new EventTarget();
+  device.id = "synthetic-sensor-a";
   device.name = "Flower care";
   const service = {
     async getCharacteristic(uuid) {
@@ -84,6 +86,7 @@ function fixture({ batteryError, serviceError, wait = async () => {}, connect } 
       return server;
     },
     disconnect() {
+      disconnects++;
       this.connected = false;
       device.dispatchEvent(new Event("gattserverdisconnected"));
     },
@@ -108,6 +111,11 @@ function fixture({ batteryError, serviceError, wait = async () => {}, connect } 
     device,
     writes,
     requests: () => requests,
+    disconnects: () => disconnects,
+    loseLink() {
+      device.gatt.connected = false;
+      device.dispatchEvent(new Event("gattserverdisconnected"));
+    },
     setData(value) {
       data = value;
     },
@@ -127,7 +135,7 @@ async function waitForMockStart(started, pending) {
 
 test("connects with proven UUIDs, enables live mode, waits, reads and refreshes", async () => {
   const waits = [];
-  const { sensor, device, writes } = fixture({ wait: async (ms) => waits.push(ms) });
+  const { sensor, writes, disconnects } = fixture({ wait: async (ms) => waits.push(ms) });
   await sensor.connect();
   assert.equal(sensor.state.connected, true);
   assert.equal(sensor.state.reading.battery, 100);
@@ -139,10 +147,8 @@ test("connects with proven UUIDs, enables live mode, waits, reads and refreshes"
     [0xa0, 0x1f],
   ]);
   assert.deepEqual(waits, [1000, 1000]);
-  device.gatt.disconnect();
-  assert.equal(sensor.state.connected, false);
-  assert.equal(sensor.state.busy, false);
-  assert.match(sensor.state.warning, /Disconnected/);
+  assert.equal(disconnects(), 0);
+  assert.equal(sensor.state.connected, true);
 });
 
 test("battery failure preserves measurements and reports a partial success", async () => {
@@ -271,4 +277,209 @@ test("blocks same-device retry until a cancelled handshake has finished cleaning
   assert.equal(sensor.state.connected, true);
   assert.equal(device.gatt.connected, true);
   assert.equal(sensor.state.reading.battery, 100);
+});
+
+test("post-read link loss gives context, keeps the snapshot, and reconnects only on request", async () => {
+  const { sensor, writes, requests, loseLink } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(sensor.state.canReconnect, true);
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.warning, /The Bluetooth connection ended\./);
+  assert.match(
+    sensor.state.warning,
+    /In the setup tested, a disconnect shortly after a successful reading can be expected/,
+  );
+  assert.match(sensor.state.warning, /cause is unknown/);
+  assert.match(sensor.state.warning, /last reading stays on screen/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(writes.length, 1);
+
+  await sensor.reconnect();
+  assert.equal(requests(), 1);
+  assert.equal(writes.length, 2);
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.warning, "");
+  assert.notEqual(sensor.state.reading, previous);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+
+  loseLink();
+  assert.match(sensor.state.warning, /disconnect shortly after a successful reading can be expected/);
+  assert.equal(sensor.state.reading.temperature, previous.temperature);
+});
+
+test("link loss before the first reading remains an unexpected-disconnect warning", async () => {
+  let setup;
+  setup = fixture({ wait: async () => setup.loseLink() });
+  await setup.sensor.connect();
+  assert.equal(setup.sensor.state.connected, false);
+  assert.equal(setup.sensor.state.reading, null);
+  assert.match(setup.sensor.state.warning, /ended unexpectedly/);
+  assert.doesNotMatch(setup.sensor.state.warning, /can be expected/);
+});
+
+test("link loss before a reconnect reading is unexpected even when an older reading remains", async () => {
+  let loseDuringRead = false;
+  let setup;
+  setup = fixture({
+    wait: async () => {
+      if (loseDuringRead) setup.loseLink();
+    },
+  });
+  await setup.sensor.connect();
+  const previous = setup.sensor.state.reading;
+  setup.loseLink();
+  loseDuringRead = true;
+  await setup.sensor.reconnect();
+  assert.equal(setup.sensor.state.reading, previous);
+  assert.match(setup.sensor.state.warning, /ended unexpectedly/);
+  assert.doesNotMatch(setup.sensor.state.warning, /can be expected/);
+});
+
+test("a user disconnect is not reported as link loss and stays reconnectable", async () => {
+  const { sensor, requests } = fixture();
+  await sensor.connect();
+  sensor.disconnect();
+  assert.match(sensor.state.warning, /^Disconnected\./);
+  await sensor.reconnect();
+  assert.equal(sensor.state.connected, true);
+  assert.equal(requests(), 1);
+});
+
+test("a failed reconnect keeps the last reading and can be retried", async () => {
+  let failure;
+  const { sensor, loseLink } = fixture({
+    async connect() {
+      if (failure) throw failure;
+    },
+  });
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+  failure = new DOMException("Out of range", "NetworkError");
+  await sensor.reconnect();
+  assert.match(sensor.state.error, /Out of range/);
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(sensor.state.reading, previous);
+  failure = undefined;
+  await sensor.reconnect();
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.error, "");
+});
+
+test("choosing the same sensor again keeps its last reading while a new handshake fails", async () => {
+  const handshake = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let attempts = 0;
+  const { sensor, loseLink } = fixture({
+    async connect() {
+      if (++attempts === 2) {
+        started.resolve();
+        await handshake.promise;
+      }
+    },
+  });
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+
+  const pending = sensor.connect();
+  await started.promise;
+  assert.equal(sensor.state.busy, true);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+  assert.equal(sensor.state.reading, previous);
+
+  handshake.reject(new DOMException("Connection unavailable", "NetworkError"));
+  await pending;
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /Connection unavailable/);
+});
+
+test("a cancelled reconnect closes its late connection and keeps the last reading", async () => {
+  const handshake = Promise.withResolvers();
+  let attempts = 0;
+  const { sensor, device, loseLink } = fixture({
+    async connect() {
+      if (++attempts === 2) await handshake.promise;
+    },
+  });
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+  const pending = sensor.reconnect();
+  assert.equal(attempts, 2);
+  sensor.disconnect();
+  await sensor.reconnect();
+  assert.equal(attempts, 2);
+  handshake.resolve();
+  await pending;
+  assert.equal(device.gatt.connected, false);
+  assert.equal(sensor.state.connected, false);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(sensor.state.reading, previous);
+});
+
+test("cancelling the chooser keeps the previous sensor reconnectable", async () => {
+  const { sensor, loseLink } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  loseLink();
+  sensor.bluetooth = {
+    async requestDevice() {
+      throw new DOMException("Cancelled", "NotFoundError");
+    },
+  };
+  await sensor.connect();
+  assert.match(sensor.state.error, /No sensor selected/);
+  assert.equal(sensor.state.reading, previous);
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
+  await sensor.reconnect();
+  assert.equal(sensor.state.connected, true);
+});
+
+test("cancelling sensor selection keeps the active connection and reading", async () => {
+  const { sensor, device, disconnects } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  sensor.bluetooth = {
+    async requestDevice() {
+      throw new DOMException("Cancelled", "NotFoundError");
+    },
+  };
+
+  await sensor.connect();
+
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(device.gatt.connected, true);
+  assert.equal(disconnects(), 0);
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /No sensor selected/);
+});
+
+test("a same-named replacement chosen during link loss gets its own identity and readings", async () => {
+  const first = fixture();
+  const second = fixture({ serviceError: new Error("Unsupported service") });
+  second.device.id = "synthetic-sensor-b";
+  const choice = Promise.withResolvers();
+  const { sensor } = first;
+  await sensor.connect();
+  sensor.bluetooth = { requestDevice: () => choice.promise };
+  const pending = sensor.connect();
+  first.loseLink();
+  assert.equal(sensor.state.busy, true);
+  choice.resolve(second.device);
+  await pending;
+  assert.equal(sensor.state.name, "Flower care");
+  assert.equal(sensor.state.deviceId, "synthetic-sensor-b");
+  assert.equal(sensor.state.reading, null);
+  assert.equal(sensor.state.warning, "");
+  assert.match(sensor.state.error, /Unsupported service/);
 });

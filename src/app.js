@@ -119,7 +119,8 @@ class FlowerCare extends LitElement {
   }
 
   render() {
-    const { connected, busy, name, reading, error, warning } = this.sensorState;
+    const { connected, busy, canReconnect, name, reading, error, warning } = this.sensorState;
+    const offerReconnect = canReconnect && !connected;
     const supported = Boolean(navigator.bluetooth) && window.isSecureContext;
     const number = (value) => (value === undefined || value === null ? "--" : value.toLocaleString());
     const metrics = [
@@ -151,17 +152,25 @@ class FlowerCare extends LitElement {
             <h2 id="connection-title">A moment of connection</h2>
             <p>No account, no hub, no cloud. Just your plant sensor and Bluetooth.</p>
             <p class="status" role="status"><span class=${connected ? "dot connected" : "dot"}></span>
-              ${busy ? "Reading your sensor..." : connected ? `Connected to ${name}` : "Ready when you are"}</p>
+              ${busy ? "Reading your sensor..." : connected ? `Connected to ${name}` : canReconnect ? `Not connected to ${name}` : "Ready when you are"}</p>
             <div class="buttons" role="group" aria-label="Sensor controls" tabindex="-1">
-              <button type="button" class="primary" @click=${() => this.sensor.connect()}
-                ?disabled=${busy || !supported}>${connected ? "Choose sensor" : "Connect sensor"}</button>
-              <button type="button" @click=${() => this.sensor.refresh()} ?disabled=${busy || !connected}>Refresh</button>
+              <button type="button" class=${offerReconnect ? "" : "primary"} @click=${() => this.sensor.connect()}
+                ?disabled=${busy || !supported}>${connected || canReconnect ? "Choose sensor" : "Connect sensor"}</button>
+              <button type="button" class=${offerReconnect ? "primary" : ""}
+                @click=${() => (offerReconnect ? this.sensor.reconnect() : this.sensor.refresh())}
+                ?disabled=${busy || !(connected || canReconnect)}>${offerReconnect ? "Reconnect" : "Refresh"}</button>
               ${connected || busy ? html`<button type="button" class="quiet" @click=${() => this.disconnectSensor()}>Disconnect</button>` : ""}
             </div>
             ${
               !supported
                 ? html`<p class="notice">Web Bluetooth needs HTTPS (or localhost) and a supported browser.
               Try Chrome or Edge on Windows, macOS, or Android. Safari, Firefox, and iPhone/iPad browsers are not supported.</p>`
+                : ""
+            }
+            ${
+              offerReconnect && !busy
+                ? html`<p class="notice">Reconnect uses the sensor you already chose. "Paired" in the browser's picker
+              means this site may use the sensor, not that it is connected. If Reconnect keeps failing, use Choose sensor.</p>`
                 : ""
             }
             <p class="feedback" role="alert">${error}</p>
@@ -201,7 +210,8 @@ class FlowerCare extends LitElement {
               above soil and exposed to the plant's light. Moisten hard or dry soil first; never force the probe.</li>
             <li><strong>Choose your sensor.</strong> Select Connect sensor, then choose Flower care, Flower Care, or HHCC
               in the browser's Bluetooth picker. Allow Bluetooth permissions.</li>
-            <li><strong>Take a fresh look.</strong> Refresh when you want another snapshot. Disconnect when finished.
+            <li><strong>Take a fresh look.</strong> Refresh when you want another snapshot. If the connection ends,
+              your last reading stays on screen and Reconnect tries the same sensor again. Disconnect when finished.
               Nothing is uploaded or saved between visits.</li></ol>
           <p class="hint">Placement guidance is based on the
             <a href="https://www.notice-facile.com/en/manual/1991945/xiaomi+huahuacacao-flower-care-hhccjcy01hhcc">Flower Care manual</a>.</p>

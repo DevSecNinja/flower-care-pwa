@@ -21,12 +21,36 @@ The site is live on the owner-managed custom domain. The
    `Flower Care`, or beginning with `HHCC` in the browser picker.
 5. Read temperature, light, soil moisture, conductivity, and battery.
    **Refresh** takes another snapshot. **Disconnect** releases the probe.
+6. After a disconnect, **Reconnect** connects to the same sensor and takes a new
+   reading without reopening the picker. **Choose sensor** opens the picker.
 
 Readings are not continuous monitoring and are not saved between visits.
 After disconnecting, the last reading remains visibly labeled with its timestamp.
 Zero moisture or conductivity is a real decoded value, not missing data.
 Check soil contact and placement before interpreting it. Conductivity measures
 dissolved salts and is not a plant-specific fertilizer recommendation.
+
+### Paired is not connected
+
+Chromium's picker shows **Paired** when this site already has permission to use
+a sensor. It does not show that a Bluetooth connection is open. A connection
+(GATT link) is separate and can end while the permission remains.
+
+The app does not close the connection after a successful read. Opening **Choose
+sensor** leaves the current connection open; cancelling the picker keeps that
+sensor connected. Selecting a replacement releases the old connection and tries
+the selected sensor. **Disconnect** releases the current connection, and the
+page also releases it when it closes. If the link ends before a reading, the app
+reports an unexpected disconnect. After a successful reading, it notes that in
+the setup tested, a disconnect shortly afterward can be expected with some Flower
+Care sensors. This does not establish why a particular connection ended. The
+browser does not tell the app the cause, and the app never reconnects by itself.
+
+Reconnect works until the page is closed or reloaded. After that, choose the
+sensor again. The app identifies a sensor by the browser's `BluetoothDevice.id`,
+not its advertised name. That ID is specific to this site and is not a hardware
+address. Chromium can assign a new one after a browser restart or permission
+reset.
 
 ## Compatibility and privacy
 
@@ -50,7 +74,8 @@ Bluetooth API. Installing this PWA does not remove that limitation.
 See [Web Bluetooth browser compatibility](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
 
 Bluetooth requires a secure context (HTTPS, with a localhost exception) and an
-explicit user gesture. Device selection always stays in the browser's picker.
+explicit user gesture to choose a sensor. Selection always stays in the
+browser's picker.
 Sensor data stays in memory in this tab, never goes to the hosting provider,
 and is not placed in the offline cache. The host still receives normal site
 requests. No background Bluetooth activity or automatic reconnection is used.
@@ -99,7 +124,8 @@ by the development server. Test offline behavior against `npm run preview`.
 Tests use **synthetic, explicitly constructed bytes** and mocked GATT devices,
 not captured probe fixtures. Cases cover signed temperature, little-endian
 fields, DataView offsets, zero values, truncation, optional battery failure,
-connection cancellation/failure, serialized operations, and disconnect races.
+connection cancellation/failure, manual reconnection, serialized operations,
+and disconnect races.
 Worker tests cover offline routing and cache isolation. Hardware validation
 of a new build is separate; do not connect while another tab owns the probe.
 
