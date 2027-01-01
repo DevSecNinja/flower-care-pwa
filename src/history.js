@@ -182,13 +182,13 @@ export class History {
   }
 
   // Records how often the plant was cleared when a reading is measured, so saving can reject readings from
-  // before a later clear. A battery update repeats its measurement's timestamp and keeps that measurement's count.
+  // before a later clear. A battery update reuses its measurement's Date object and keeps that measurement's count;
+  // a new measurement gets a new Date even when the clock repeats a time.
   stamp(deviceId, reading) {
-    const time = reading.updated.getTime();
     const last = this.lastStamp;
     // Unstamped readings, such as those from a sensor not yet linked to a plant, are treated as current.
     let clears;
-    if (last?.deviceId === deviceId && last.time === time) clears = last.clears;
+    if (last?.deviceId === deviceId && last.updated === reading.updated) clears = last.clears;
     else {
       try {
         const sensor = this.load().sensors.find((item) => item.aliases.includes(deviceId));
@@ -197,7 +197,7 @@ export class History {
         // Saving reports unreadable history.
       }
     }
-    this.lastStamp = { deviceId, time, clears };
+    this.lastStamp = { deviceId, updated: reading.updated, clears };
     return { ...reading, clears };
   }
 
@@ -240,6 +240,12 @@ export class History {
     sensor.name = name;
     if (!validHistory(history)) throw new Error("The reading has an unexpected format and was not saved.");
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
+    // A reading from a sensor that was not yet linked takes the plant's count once saved, so its battery update
+    // cannot restore it after a clear.
+    const last = this.lastStamp;
+    if (last?.deviceId === deviceId && last.clears === undefined && readings.some((r) => r.updated === last.updated)) {
+      last.clears = sensor.clears ?? 0;
+    }
     return history;
   }
 

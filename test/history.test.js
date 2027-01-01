@@ -170,8 +170,25 @@ test("readings measured before a clear stay cleared, whatever the clock says", a
   await history.clearReadings(fern);
   const again = await history.save("device-a", "Flower care", [late, pending, fresh]);
   assert.deepEqual(again.sensors[0].readings, []);
-  const after = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
-  assert.equal((await history.save("device-a", "Flower care", [after])).sensors[0].readings.length, 1);
+  // A new measurement whose clock repeats the last measurement's exact time is not its battery update.
+  const repeated = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
+  await history.clearReadings(fern);
+  const sameTime = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
+  assert.deepEqual(
+    (await history.save("device-a", "Flower care", [repeated, sameTime])).sensors[0].readings.map(
+      ({ updated }) => updated,
+    ),
+    ["2026-01-05T12:00:00.000Z"],
+  );
+});
+
+test("a battery update for a newly linked sensor's first reading stays cleared", async () => {
+  const { history } = fixture();
+  const first = history.stamp("device-new", reading());
+  const plant = (await history.save("device-new", "Flower care", [first], null)).sensors[0].id;
+  await history.clearReadings(plant);
+  const battery = history.stamp("device-new", { ...first, battery: 55 });
+  assert.deepEqual((await history.save("device-new", "Flower care", [battery])).sensors[0].readings, []);
 });
 
 test("clearing an unknown plant or without locks leaves storage unchanged", async () => {
