@@ -429,6 +429,26 @@ test("cancelling the chooser keeps the previous sensor reconnectable", async () 
   assert.equal(sensor.state.connected, true);
 });
 
+test("cancelling sensor selection keeps the active connection and reading", async () => {
+  const { sensor, device, disconnects } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  sensor.bluetooth = {
+    async requestDevice() {
+      throw new DOMException("Cancelled", "NotFoundError");
+    },
+  };
+
+  await sensor.connect();
+
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(device.gatt.connected, true);
+  assert.equal(disconnects(), 0);
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /No sensor selected/);
+});
+
 test("a same-named replacement chosen during link loss gets its own identity and readings", async () => {
   const first = fixture();
   const second = fixture({ serviceError: new Error("Unsupported service") });

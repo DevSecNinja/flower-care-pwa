@@ -34,9 +34,11 @@ Chromium's picker shows **Paired** when this site already has permission to use
 a sensor. It does not show that a Bluetooth connection is open. A connection
 (GATT link) is separate and can end while the permission remains.
 
-The app does not close the connection after a successful read. It closes it when
-you choose **Disconnect** or a sensor in the picker, when connecting fails or is
-cancelled, and when the page closes. If the link ends before a reading, the app
+The app does not close the connection after a successful read. Opening **Choose
+sensor** leaves the current connection open; cancelling the picker keeps that
+sensor connected. Selecting a replacement releases the old connection and tries
+the selected sensor. **Disconnect** releases the current connection, and the
+page also releases it when it closes. If the link ends before a reading, the app
 reports an unexpected disconnect. After a successful reading, it notes that in
 the setup tested, a disconnect shortly afterward can be expected with some Flower
 Care sensors. This does not establish why a particular connection ended. The
