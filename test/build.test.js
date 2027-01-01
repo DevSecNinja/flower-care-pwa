@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { buildInfo } from "../scripts/build-info.js";
 import { buildShell } from "../scripts/build-shell.js";
 
 async function fixture(t) {
@@ -24,9 +25,9 @@ async function fixture(t) {
     async build(commit = "a".repeat(40)) {
       await writeFile(
         new URL("index.html", root),
-        '<html><head><meta name="flower-care-commit" content="__APP_COMMIT_SHA__"></head></html>',
+        '<html><head><meta name="flower-care-commit" content="__APP_COMMIT_SHA__"><meta name="flower-care-version" content="__APP_VERSION__"></head></html>',
       );
-      await buildShell(root, { commit, templatePath });
+      await buildShell(root, { info: { commit, version: "v0.1.0 (unreleased)" }, templatePath });
       return readFile(new URL("sw.js", root), "utf8");
     },
   };
@@ -70,5 +71,56 @@ test("publishes the supplied build commit in the app shell", async (t) => {
   const commit = "b".repeat(40);
   await build(commit);
   assert.match(await readFile(new URL("index.html", root), "utf8"), new RegExp(`content="${commit}"`));
+  assert.match(await readFile(new URL("index.html", root), "utf8"), /content="v0\.1\.0 \(unreleased\)"/);
   await assert.rejects(build("not-a-commit"), /full Git commit SHA/);
+});
+
+test("labels only the published release commit as a release", async () => {
+  const commit = "b".repeat(40);
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const tag = `v${version}`;
+  const env = {
+    APP_COMMIT_SHA: commit,
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_REPOSITORY: "DevSecNinja/flower-care-pwa",
+    GITHUB_TOKEN: "test",
+  };
+  const request = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ tag_name: tag, draft: false, published_at: "2027-01-01T00:00:00Z" }),
+  });
+  assert.equal((await buildInfo({ env, request, tagsAt: async () => true })).version, tag);
+  assert.equal((await buildInfo({ env, request, tagsAt: async () => false })).version, `${tag} (unreleased)`);
+  assert.equal((await buildInfo({ env, request: async () => ({ status: 404 }) })).version, `${tag} (unreleased)`);
+  assert.equal((await buildInfo({ env: {} })).version, `${tag} (local)`);
+  assert.equal(
+    (await buildInfo({ env: { ...env, GITHUB_EVENT_NAME: "pull_request" } })).version,
+    `${tag} (unreleased)`,
+  );
+  assert.equal(
+    (
+      await buildInfo({
+        env: { ...env, GITHUB_EVENT_NAME: "release", GITHUB_REF: "refs/tags/older-event", APP_RELEASE_TAG: tag },
+        tagsAt: async () => true,
+      })
+    ).version,
+    tag,
+  );
+  await assert.rejects(
+    buildInfo({ env: { ...env, GITHUB_EVENT_NAME: "release", GITHUB_REF: "refs/tags/wrong" } }),
+    /does not match/,
+  );
+  await assert.rejects(
+    buildInfo({
+      env: { ...env, GITHUB_EVENT_NAME: "release", APP_RELEASE_TAG: tag },
+      tagsAt: async () => false,
+    }),
+    /does not point/,
+  );
+  await assert.rejects(buildInfo({ env, request: async () => ({ ok: false, status: 500 }) }), /HTTP 500/);
+  await assert.rejects(
+    buildInfo({ env, request: async () => ({ ok: true, json: async () => ({}) }) }),
+    /invalid release metadata/,
+  );
 });

@@ -167,20 +167,43 @@ See [Cloudflare's static site guide](https://developers.cloudflare.com/pages/fra
 
 Deployment routes:
 
-- **Pages Git integration:** connect this repository in Cloudflare, select
-  production branch `main`, build command `npm run build`, and output directory
-  `dist`. Set the build environment's Node version to the pin in `.mise.toml`.
-  Cloudflare supplies HTTPS. This route builds in Cloudflare and does not
-  require a Cloudflare API token in GitHub.
 - **Shared deployment workflow:** `.github/workflows/pages.yml` reuses
   `DevSecNinja/.github`'s pinned Pages blueprint for checks and the build.
-  Builds run once in the read-only test job and are passed to the deploy job
-  as an artifact. Pushes to `main` enable production through the
-  `cloudflare-pages` environment. Only pushes to the authorized bootstrap
-  branch enable acceptance through `cloudflare-pages-acceptance`. GitHub Pages
+  Builds run once in a read-only caller job and are passed to the deploy job
+  as an artifact. Pushes to `main` deploy acceptance through the
+  `cloudflare-pages-acceptance` environment; published GitHub releases deploy
+  their tagged commit to production through `cloudflare-pages`. GitHub Pages
   and PR previews remain disabled. The API token needs Cloudflare Pages Edit
-  access to the selected account. Do not enable both deployment routes
-  unintentionally.
+  access to the selected account. An automatic Pages Git integration would
+  bypass this release gate and must not be enabled.
+
+Release Please merges its version changes into `main` before publishing a
+release, so acceptance receives those changes on the merge. Publication also
+dispatches an acceptance refresh from current `main`, allowing the footer to
+reflect the published version even if the merge was built before the release.
+Acceptance and production runs use separate, non-canceling workflow locks.
+Each surviving acceptance run resolves current `main`; each production run
+resolves the most recently published release, including pre-releases, and
+checks out its tag's exact commit. Deployment runs first load the resolver from
+current `main`, independently of an older triggering branch or tag commit, then
+check out the selected build commit. PR checks still use their event revision.
+The shared blueprint uploads that checked artifact without rebuilding it.
+Verification checks the resolved commit, not the triggering event's commit.
+
+GitHub keeps one running and one pending run per lock. A delayed event can
+replace a newer pending event, but its surviving run still builds the current
+desired revision. Runs already in progress are allowed to finish, so a newer
+merge or release can temporarily leave the site behind until the next surviving
+run completes. Convergence depends on successful workflow execution and delivery
+of the change's event; this is not an atomic deployment or a guarantee against
+failed or canceled runs. Published tags must remain immutable. Manual uploads or
+other deployment workflows are outside these locks. A release never uploads its
+older tagged commit to acceptance.
+
+The footer shows the package version and links the short commit hash to the
+exact source revision. A build is marked `unreleased` unless its commit is the
+published release tag. Local builds are marked `local`. The release lookup
+uses the build job's read-only GitHub token; lookup failures fail the build.
 
 The existing starter lint, secret scanning, links, and config-sync workflows
 are preserved. `biome.json` follows the central config-sync template with
@@ -192,11 +215,11 @@ is duplicated locally.
 The production address is `https://flower-care.ravensberg.org/`. Its Pages
 **Custom domains** association and DNS are owner-managed; this repository
 does not create or modify either. The hostname is live and serves the
-production deployment from `main`.
+production deployment from the published release.
 
 A standard Pages custom domain serves the project's **production** deployment,
 not the `acceptance` preview. The project uses `main` as its Cloudflare
-production branch. Pushes to `main` update the production site.
+production branch. Published releases update the production site.
 
 Alternatively, the owner can explicitly configure a
 [custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
@@ -217,7 +240,7 @@ retrying stale aliases and transient publication failures before failing the
 job explicitly.
 
 Acceptance checks **only the acceptance URL**. Production verification runs
-only after a successful shared workflow on a push to `main`. For that event,
+only after a successful shared workflow for a published release. For that event,
 the caller enables only the production target, and the pinned blueprint
 fails if the required Cloudflare secrets are missing. This makes a successful
 shared job evidence of a successful production deployment, even though the
