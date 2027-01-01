@@ -56,6 +56,103 @@ export function statistics(readings, key) {
   };
 }
 
+export function historySeries(sensors, selectedPlants, range, now = Date.now()) {
+  const start = range === "all" ? -Infinity : now - Number(range) * 24 * 60 * 60 * 1000;
+  return sensors
+    .filter((sensor) => selectedPlants.has(sensor.id))
+    .map((sensor) => ({
+      sensor,
+      readings: sensor.readings
+        .filter(
+          (reading) => range === "all" || (Date.parse(reading.updated) >= start && Date.parse(reading.updated) <= now),
+        )
+        .toSorted((a, b) => Date.parse(a.updated) - Date.parse(b.updated)),
+    }));
+}
+
+function valueScale(low, high, key) {
+  if (low === high) {
+    const half = Math.max(Math.abs(low) * 0.05, 2);
+    low = low >= 0 ? Math.max(0, low - half) : low - half;
+    high += half;
+  }
+  // Never step finer than the sensor resolves.
+  const raw = Math.max((high - low) / 5, key === "temperature" ? 0.1 : 1);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step =
+    magnitude * [1, 2, 2.5, 5, 10].find((nice) => nice * magnitude >= raw && (magnitude > 1 || nice !== 2.5));
+  const round = (value) => Math.round(value * 1000) / 1000;
+  const bottom = Math.floor(round(low / step));
+  const top = Math.ceil(round(high / step));
+  return { step, values: Array.from({ length: top - bottom + 1 }, (_, i) => round((bottom + i) * step)) };
+}
+
+const SECOND = 1000;
+const DAY = 24 * 60 * 60 * SECOND;
+const CLOCK_STEPS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].map(
+  (seconds) => seconds * SECOND,
+);
+const DAY_STEPS = [1, 2, 5, 7, 14, 30, 60, 90, 180, 365, 730, 1825, 3650];
+
+// Ticks fall on round local times; day steps follow the calendar across daylight-saving changes.
+function timeScale(first, last, maxTicks) {
+  const target = (last - first) / (maxTicks - 1);
+  const clockStep = CLOCK_STEPS.find((step) => step >= target);
+  const days = clockStep ? 0 : DAY_STEPS.find((step) => step * DAY >= target) || Math.ceil(target / DAY);
+  const date = new Date(first);
+  date.setHours(0, 0, 0, 0);
+  if (clockStep) date.setTime(date.getTime() + Math.ceil((first - date.getTime()) / clockStep) * clockStep);
+  else if (date.getTime() < first) date.setDate(date.getDate() + 1);
+  const times = [];
+  while (first !== last && date.getTime() <= last) {
+    times.push(date.getTime());
+    if (clockStep) date.setTime(date.getTime() + clockStep);
+    else date.setDate(date.getDate() + days);
+  }
+  return { step: clockStep || days * DAY, times: times.length ? times : [first] };
+}
+
+export function chartGeometry(series, key, width = 720) {
+  let min = Infinity;
+  let max = -Infinity;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const { readings } of series) {
+    for (const reading of readings) {
+      min = Math.min(min, reading[key]);
+      max = Math.max(max, reading[key]);
+      first = Math.min(first, Date.parse(reading.updated));
+      last = Math.max(last, Date.parse(reading.updated));
+    }
+  }
+  if (first === Infinity) return null;
+  const values = valueScale(min, max, key);
+  min = values.values[0];
+  max = values.values.at(-1);
+  const plot = { left: 74, right: width - 40, top: 30, bottom: 190 };
+  const x = (time) =>
+    first === last
+      ? (plot.left + plot.right) / 2
+      : plot.left + ((plot.right - plot.left) * (time - first)) / (last - first);
+  const y = (value) => plot.bottom - ((plot.bottom - plot.top) * (value - min)) / (max - min);
+  const time = timeScale(first, last, Math.max(3, Math.floor((plot.right - plot.left) / 90)));
+  return {
+    min,
+    max,
+    first,
+    last,
+    plot,
+    yStep: values.step,
+    yTicks: values.values.map((value) => ({ value, y: y(value) })),
+    xStep: time.step,
+    xTicks: time.times.map((value) => ({ time: value, x: x(value) })),
+    series: series.map(({ sensor, readings }) => ({
+      sensor,
+      points: readings.map((reading) => ({ reading, x: x(Date.parse(reading.updated)), y: y(reading[key]) })),
+    })),
+  };
+}
+
 export class History {
   constructor(storage, makeId = () => crypto.randomUUID(), locks = globalThis.navigator?.locks) {
     this.storage = storage;

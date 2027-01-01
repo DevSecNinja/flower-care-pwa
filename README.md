@@ -29,7 +29,17 @@ browser picker, then save it as a new plant or explicitly associate it with an
 existing plant. Give plants local labels to distinguish probes with the same
 advertised name. Only the selected probe is connected and read; the app does not
 monitor multiple probes simultaneously or sample in the background. Each
-plant's saved history, statistics, and graph remain separate.
+plant's saved history remains separate. Select plants to overlay their snapshots
+on four stacked graphs: soil moisture (%), temperature (°C), light (lux), and
+soil conductivity (µS/cm). Each graph has its own labeled value scale, with
+plant colors and legends shared across graphs. Value axes use evenly spaced,
+rounded steps chosen per measurement, and the time axis marks round times or
+dates while each point sits at its actual timestamp. The 7-day, 30-day, and all-history
+filters apply to all graphs, statistics, and the exact-reading table.
+Hover, focus with the keyboard, or tap a point for its date and value.
+Lines connect actual saved snapshots, not continuous measurements; a single
+snapshot appears as one point. No plant-specific recommended thresholds are shown.
+The table retains every selected plant's reading in All history, including battery.
 Name a new plant when saving its first reading, or edit its name later in the
 history section. That browser-local name appears in Flower Care's connection
 status, reading timestamp, and history selector. The Bluetooth picker is owned

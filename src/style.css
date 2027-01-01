@@ -292,27 +292,86 @@ h3 {
   background: #fffef9;
   font: inherit;
 }
+.plant-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px 16px;
+}
+.plant-selection label {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.plant-selection input {
+  min-height: 24px;
+  width: 24px;
+  flex-shrink: 0;
+  accent-color: var(--green);
+}
+.history-controls button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+.history-chart {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fffef9;
+}
+.history-chart h3 {
+  font-size: 1.125rem;
+  color: var(--ink);
+}
+.graph-legend {
+  list-style: none;
+  padding: 0;
+  font-size: 0.875rem;
+}
+.graph-legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.graph-legend svg {
+  flex-shrink: 0;
+}
+.graph-scroll {
+  overflow-x: auto;
+}
 .history-graph {
   display: block;
   width: 100%;
-  max-height: 260px;
-  background: #fffef9;
-  border: 1px solid var(--line);
-  border-radius: 9px;
 }
 .history-graph line {
   stroke: #b8c5b8;
 }
 .history-graph polyline {
   fill: none;
-  stroke: var(--green);
   stroke-width: 2;
 }
 .history-graph circle {
-  fill: var(--green);
+  stroke: #fffef9;
+  stroke-width: 1;
+  cursor: pointer;
 }
-.graph-range {
+.history-graph circle:focus,
+.history-graph circle:hover {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.history-graph text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.graph-reading {
   font-size: 0.875rem;
+  min-height: 2em;
+  overflow-wrap: anywhere;
 }
 .table-scroll {
   overflow-x: auto;
