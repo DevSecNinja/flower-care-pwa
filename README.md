@@ -97,7 +97,9 @@ not share them. Clearing browser storage or using private browsing can erase
 records. Bluetooth permissions and browser-provided device IDs can change;
 when an unfamiliar ID appears, verify the physical sensor before choosing an
 existing plant or saving it as a new one. Pending readings remain only in the
-open tab until that choice succeeds. Sensor data is not placed in the offline
+open tab until that choice succeeds. Safe history updates require the browser's
+Web Locks API; if it is unavailable, the app reports the error and keeps unsaved
+readings in the open tab. Sensor data is not placed in the offline
 cache. The host still receives normal site requests. No background Bluetooth
 activity or automatic reconnection is used.
 

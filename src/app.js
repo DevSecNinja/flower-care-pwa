@@ -26,6 +26,7 @@ class FlowerCare extends LitElement {
     this.selectedMetric = "moisture";
     this.storageError = "";
     this.pendingDevices = new Map();
+    this.savingDevices = new Set();
     this.lastReading = null;
     try {
       this.history = new History(window.localStorage);
@@ -73,8 +74,8 @@ class FlowerCare extends LitElement {
     if (!deviceId || !reading || reading === this.lastReading) return;
     this.lastReading = reading;
     const pending = new Map(this.pendingDevices);
-    const entry = pending.get(deviceId) || { name, readings: [] };
-    entry.name = name;
+    const previous = pending.get(deviceId);
+    const entry = { name, readings: [...(previous?.readings || [])] };
     const index = entry.readings.findIndex((item) => item.updated.getTime() === reading.updated.getTime());
     if (index < 0) entry.readings.push(reading);
     else entry.readings[index] = reading;
@@ -83,9 +84,11 @@ class FlowerCare extends LitElement {
     this.savePending(deviceId);
   }
 
-  savePending(deviceId, plantId, label = "") {
+  async savePending(deviceId, plantId, label = "") {
     const entry = this.pendingDevices.get(deviceId);
-    if (!entry) return;
+    if (!entry || this.savingDevices.has(deviceId)) return;
+    this.savingDevices.add(deviceId);
+    let saved = false;
     try {
       if (!this.history) this.history = new History(window.localStorage);
       const current = this.history.load();
@@ -94,21 +97,30 @@ class FlowerCare extends LitElement {
         this.selectedPlant = current.sensors[0]?.id || "";
       }
       if (plantId === undefined && !current.sensors.some((sensor) => sensor.aliases.includes(deviceId))) return;
-      this.savedHistory = this.history.save(deviceId, entry.name, entry.readings, plantId, label);
-      this.selectedPlant = this.savedHistory.sensors.find((sensor) => sensor.aliases.includes(deviceId)).id;
+      this.savedHistory = await this.history.save(deviceId, entry.name, entry.readings, plantId, label);
+      if (plantId !== undefined) {
+        this.selectedPlant = this.savedHistory.sensors.find((sensor) => sensor.aliases.includes(deviceId)).id;
+      }
       const pending = new Map(this.pendingDevices);
-      pending.delete(deviceId);
+      const currentEntry = pending.get(deviceId);
+      const remaining = currentEntry.readings.filter((reading) => !entry.readings.includes(reading));
+      if (remaining.length) pending.set(deviceId, { ...currentEntry, readings: remaining });
+      else pending.delete(deviceId);
       this.pendingDevices = pending;
       this.storageError = "";
+      saved = true;
     } catch (error) {
       this.storageError = `Could not save local history: ${error.message} Readings awaiting saving remain in this tab only.`;
+    } finally {
+      this.savingDevices.delete(deviceId);
+      if (saved && this.pendingDevices.has(deviceId)) this.savePending(deviceId);
     }
   }
 
-  renamePlant(event) {
+  async renamePlant(event) {
     event.preventDefault();
     try {
-      this.savedHistory = this.history.rename(this.selectedPlant, new FormData(event.currentTarget).get("label"));
+      this.savedHistory = await this.history.rename(this.selectedPlant, new FormData(event.currentTarget).get("label"));
       this.storageError = "";
     } catch (error) {
       this.storageError = `Could not save the plant label: ${error.message}`;

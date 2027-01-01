@@ -57,9 +57,10 @@ export function statistics(readings, key) {
 }
 
 export class History {
-  constructor(storage, makeId = () => crypto.randomUUID()) {
+  constructor(storage, makeId = () => crypto.randomUUID(), locks = globalThis.navigator?.locks) {
     this.storage = storage;
     this.makeId = makeId;
+    this.locks = locks;
   }
 
   load() {
@@ -75,7 +76,18 @@ export class History {
     return history;
   }
 
+  async update(operation) {
+    if (!this.locks?.request) {
+      throw new Error("Safe local history updates require browser Web Locks. No changes were saved.");
+    }
+    return this.locks.request(HISTORY_KEY, operation);
+  }
+
   save(deviceId, name, readings, plantId, label = "") {
+    return this.update(() => this.saveLocked(deviceId, name, readings, plantId, label));
+  }
+
+  saveLocked(deviceId, name, readings, plantId, label) {
     const history = this.load();
     let sensor = history.sensors.find((item) => item.aliases.includes(deviceId));
     if (!sensor) {
@@ -100,7 +112,10 @@ export class History {
         (item) => item.deviceId === deviceId && item.updated === snapshot.updated,
       );
       if (index < 0) sensor.readings.push(snapshot);
-      else sensor.readings[index] = snapshot;
+      else {
+        snapshot.battery ??= sensor.readings[index].battery;
+        sensor.readings[index] = snapshot;
+      }
     }
     sensor.name = name;
     if (!validHistory(history)) throw new Error("The reading has an unexpected format and was not saved.");
@@ -109,6 +124,10 @@ export class History {
   }
 
   rename(deviceId, label) {
+    return this.update(() => this.renameLocked(deviceId, label));
+  }
+
+  renameLocked(deviceId, label) {
     const history = this.load();
     const sensor = history.sensors.find((item) => item.id === deviceId);
     if (!sensor) throw new Error("This sensor is no longer in saved history.");
