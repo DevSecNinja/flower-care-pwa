@@ -11,7 +11,7 @@ permissions:
 jobs:
   release-please:
     if: github.ref == 'refs/heads/main'
-    uses: DevSecNinja/.github/.github/workflows/release-please.yml@e21a91e3cfb9d12a3d07d9093903802a3b206047 # reviewed blueprint
+    uses: DevSecNinja/.github/.github/workflows/release-please.yml@87ee55c5036f03c337dfd7dcfef4088739be81b9 # v6.4.0
     permissions:
       contents: write
       pull-requests: write
