@@ -28,6 +28,8 @@ function validHistory(value) {
         Array.isArray(sensor.aliases) &&
         sensor.aliases.length > 0 &&
         sensor.aliases.every((alias) => typeof alias === "string" && alias.length > 0) &&
+        (sensor.clearedAt === undefined ||
+          (typeof sensor.clearedAt === "string" && Number.isFinite(Date.parse(sensor.clearedAt)))) &&
         Array.isArray(sensor.readings) &&
         new Set(sensor.readings.map((reading) => JSON.stringify([reading?.deviceId, reading?.updated]))).size ===
           sensor.readings.length &&
@@ -199,6 +201,8 @@ export class History {
       sensor.aliases.push(deviceId);
     }
     for (const reading of readings) {
+      // Snapshots taken before a clear (such as a late battery update) must not bring cleared history back.
+      if (sensor.clearedAt && reading.updated.getTime() <= Date.parse(sensor.clearedAt)) continue;
       const snapshot = {
         deviceId,
         updated: reading.updated.toISOString(),
@@ -233,15 +237,21 @@ export class History {
     return history;
   }
 
-  clearReadings(plantId) {
-    return this.update(() => this.clearReadingsLocked(plantId));
+  clearReadings(plantId, now) {
+    return this.update(() => this.clearReadingsLocked(plantId, now));
   }
 
   // Keeps the plant, its label and its sensor IDs so the same probe keeps saving here.
-  clearReadingsLocked(plantId) {
+  clearReadingsLocked(plantId, now = Date.now()) {
     const history = this.load();
     const sensor = history.sensors.find((item) => item.id === plantId);
     if (!sensor) throw new Error("This plant is no longer in saved history.");
+    // The cutoff covers every cleared snapshot even if the device clock has since moved back.
+    const cutoff = sensor.readings.reduce(
+      (time, reading) => Math.max(time, Date.parse(reading.updated)),
+      Math.max(now, sensor.clearedAt ? Date.parse(sensor.clearedAt) : -Infinity),
+    );
+    sensor.clearedAt = new Date(cutoff).toISOString();
     sensor.readings = [];
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return history;

@@ -49,9 +49,10 @@ edit**, then **Clear history**. A confirmation dialog shows how many snapshots
 will be removed; **Cancel** or Escape keeps everything. Clearing permanently
 removes only that plant's saved snapshots from this browser. There is no undo
 or backup. The plant's name and its sensor association stay, so new readings
-from the same sensor keep saving there without asking again. Update the name
-afterwards if the sensor now monitors a different plant. Other plants are not
-affected.
+from the same sensor keep saving there without asking again. Snapshots taken
+before the clear, such as a late battery update or readings still waiting in
+another tab, are not saved back. Update the name afterwards if the sensor now
+monitors a different plant. Other plants are not affected.
 
 Select plants to overlay their snapshots on four stacked graphs: soil moisture
 (%), temperature (°C), light (lux), and soil conductivity (µS/cm). Each graph

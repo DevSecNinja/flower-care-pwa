@@ -25,6 +25,7 @@ class FlowerCare extends LitElement {
     storageError: { state: true },
     pendingDevices: { state: true },
     historyMessage: { state: true },
+    clearingPlant: { state: true },
   };
 
   constructor() {
@@ -147,10 +148,12 @@ class FlowerCare extends LitElement {
     }
   }
 
-  confirmClearHistory(plantId) {
-    const dialog = this.querySelector(".confirm-clear");
+  async confirmClearHistory(plantId) {
     this.clearingPlant = plantId;
     this.historyMessage = "";
+    await this.updateComplete;
+    const dialog = this.querySelector(".confirm-clear");
+    if (dialog.open) return;
     // Escape keeps the previous returnValue, so reset it to treat Escape as Cancel.
     dialog.returnValue = "";
     dialog.showModal();
@@ -297,6 +300,8 @@ class FlowerCare extends LitElement {
   renderHistory() {
     const sensors = this.savedHistory.sensors;
     const sensor = sensors.find((item) => item.id === this.selectedPlant);
+    // The dialog describes the plant captured when it opened, even if the editor selection changes meanwhile.
+    const clearing = sensors.find((item) => item.id === this.clearingPlant) || sensor;
     const series = this.series;
     const snapshotCount = series.reduce((total, { readings }) => total + readings.length, 0);
     return html`
@@ -379,8 +384,8 @@ class FlowerCare extends LitElement {
             <dialog class="confirm-clear" aria-labelledby="clear-title" aria-describedby="clear-description"
               @close=${this.clearHistoryClosed}>
               <form method="dialog">
-                <h3 id="clear-title">Clear history for ${this.plantName(sensor, sensors.indexOf(sensor))}?</h3>
-                <p id="clear-description">This permanently removes ${sensor.readings.length} saved snapshot(s) for this plant
+                <h3 id="clear-title">Clear history for ${this.plantName(clearing, sensors.indexOf(clearing))}?</h3>
+                <p id="clear-description">This permanently removes ${clearing.readings.length} saved snapshot(s) for this plant
                   from this browser. It cannot be undone, and no backup is kept. The plant name and its sensor stay, so new
                   readings from this sensor keep saving here. Other plants are not affected.</p>
                 <div class="dialog-buttons">

@@ -134,7 +134,7 @@ test("clearing one plant's history keeps other plants, its label and its sensor 
   await history.save("device-b", "Flower care", [reading()], null, "Rose");
   const rose = structuredClone(history.load().sensors[1]);
 
-  const cleared = await history.clearReadings(fern);
+  const cleared = await history.clearReadings(fern, Date.parse("2026-01-10T00:00:00Z"));
   assert.deepEqual(cleared.sensors[0].readings, []);
   assert.equal(cleared.sensors[0].label, "Fern");
   assert.deepEqual(cleared.sensors[0].aliases, ["device-a"]);
@@ -147,6 +147,19 @@ test("clearing one plant's history keeps other plants, its label and its sensor 
     next.sensors[0].readings.map(({ updated }) => updated),
     ["2026-02-01T12:00:00.000Z"],
   );
+});
+
+test("snapshots taken before a clear, such as a late battery update, are not saved again", async () => {
+  const { history } = fixture();
+  const initial = reading(new Date("2026-01-05T12:00:00Z"));
+  const fern = (await history.save("device-a", "Flower care", [initial], null)).sensors[0].id;
+  // A clock set back after the reading still leaves the cleared snapshot behind the cutoff.
+  const cleared = await history.clearReadings(fern, Date.parse("2026-01-01T00:00:00Z"));
+  assert.equal(cleared.sensors[0].clearedAt, "2026-01-05T12:00:00.000Z");
+  const late = await history.save("device-a", "Flower care", [{ ...initial, battery: 80 }]);
+  assert.deepEqual(late.sensors[0].readings, []);
+  const fresh = await history.save("device-a", "Flower care", [reading(new Date("2026-01-05T12:00:01Z"))]);
+  assert.equal(fresh.sensors[0].readings.length, 1);
 });
 
 test("clearing an unknown plant or without locks leaves storage unchanged", async () => {
