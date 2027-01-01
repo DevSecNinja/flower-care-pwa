@@ -22,7 +22,6 @@ export function decodeBattery(data) {
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const POST_READ_DISCONNECT_WINDOW_MS = 15_000;
 
 export class Sensor {
   constructor(bluetooth, changed, wait = delay) {
@@ -71,9 +70,6 @@ export class Sensor {
 
   linkLost() {
     const { generation } = this;
-    const timeSinceReading =
-      this.lastMeasurementAt === undefined ? Infinity : performance.now() - this.lastMeasurementAt;
-    const recentlyRead = timeSinceReading >= 0 && timeSinceReading <= POST_READ_DISCONNECT_WINDOW_MS;
     this.release();
     // A pending chooser belongs to the next connection, so losing the old link must not cancel it.
     if (this.choosing) this.generation = generation;
@@ -81,8 +77,8 @@ export class Sensor {
       connected: false,
       busy: this.connecting,
       error: "",
-      warning: recentlyRead
-        ? "The Bluetooth connection ended unexpectedly. In this setup, a disconnect shortly after a reading is an expected possibility with some Flower Care sensors; the cause is unconfirmed. Your last reading stays on screen; choose Reconnect for another."
+      warning: this.hasReadThisConnection
+        ? "The Bluetooth connection ended. In the setup tested, a disconnect shortly after a successful reading can be expected with some Flower Care sensors; the cause is unknown. Your last reading stays on screen. Choose Reconnect for another."
         : "The Bluetooth connection ended unexpectedly. Choose Reconnect to try again.",
     });
   }
@@ -144,7 +140,7 @@ export class Sensor {
 
   async open() {
     const { device, generation } = this;
-    this.lastMeasurementAt = undefined;
+    this.hasReadThisConnection = false;
     try {
       if (!device.gatt) throw new Error("This device does not offer a Bluetooth GATT server.");
       this.onLinkLost = () => this.linkLost();
@@ -192,7 +188,7 @@ export class Sensor {
     const data = await (await service.getCharacteristic(UUID.data)).readValue();
     if (generation !== this.generation) return;
     const reading = { ...decodeMeasurements(data), battery: null, updated: new Date() };
-    this.lastMeasurementAt = performance.now();
+    this.hasReadThisConnection = true;
     this.update({ reading });
     try {
       const battery = decodeBattery(await (await service.getCharacteristic(UUID.battery)).readValue());

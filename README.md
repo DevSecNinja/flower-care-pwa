@@ -36,9 +36,11 @@ a sensor. It does not show that a Bluetooth connection is open. A connection
 
 The app does not close the connection after a successful read. It closes it when
 you choose **Disconnect** or a sensor in the picker, when connecting fails or is
-cancelled, and when the page closes. Any other disconnect is reported as
-unexpected. The browser does not tell the app why the link ended, so the message
-does not name a cause. The app never reconnects by itself.
+cancelled, and when the page closes. If the link ends before a reading, the app
+reports an unexpected disconnect. After a successful reading, it notes that in
+the setup tested, a disconnect shortly afterward can be expected with some Flower
+Care sensors. This does not establish why a particular connection ended. The
+browser does not tell the app the cause, and the app never reconnects by itself.
 
 Reconnect works until the page is closed or reloaded. After that, choose the
 sensor again. The app identifies a sensor by the browser's `BluetoothDevice.id`,

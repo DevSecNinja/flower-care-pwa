@@ -264,7 +264,7 @@ test("blocks same-device retry until a cancelled handshake has finished cleaning
   assert.equal(sensor.state.reading.battery, 100);
 });
 
-test("a recent post-read link loss keeps the snapshot and reconnects only on request", async () => {
+test("post-read link loss gives context, keeps the snapshot, and reconnects only on request", async () => {
   const { sensor, writes, requests, loseLink } = fixture();
   await sensor.connect();
   const previous = sensor.state.reading;
@@ -273,9 +273,12 @@ test("a recent post-read link loss keeps the snapshot and reconnects only on req
   assert.equal(sensor.state.busy, false);
   assert.equal(sensor.state.canReconnect, true);
   assert.equal(sensor.state.reading, previous);
-  assert.match(sensor.state.warning, /ended unexpectedly/);
-  assert.match(sensor.state.warning, /expected possibility with some Flower Care sensors/);
-  assert.match(sensor.state.warning, /cause is unconfirmed/);
+  assert.match(sensor.state.warning, /The Bluetooth connection ended\./);
+  assert.match(
+    sensor.state.warning,
+    /In the setup tested, a disconnect shortly after a successful reading can be expected/,
+  );
+  assert.match(sensor.state.warning, /cause is unknown/);
   assert.match(sensor.state.warning, /last reading stays on screen/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(writes.length, 1);
@@ -288,10 +291,8 @@ test("a recent post-read link loss keeps the snapshot and reconnects only on req
   assert.notEqual(sensor.state.reading, previous);
   assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
 
-  sensor.lastMeasurementAt = performance.now() - 16_000;
   loseLink();
-  assert.match(sensor.state.warning, /ended unexpectedly/);
-  assert.doesNotMatch(sensor.state.warning, /expected possibility/);
+  assert.match(sensor.state.warning, /disconnect shortly after a successful reading can be expected/);
   assert.equal(sensor.state.reading.temperature, previous.temperature);
 });
 
@@ -302,7 +303,25 @@ test("link loss before the first reading remains an unexpected-disconnect warnin
   assert.equal(setup.sensor.state.connected, false);
   assert.equal(setup.sensor.state.reading, null);
   assert.match(setup.sensor.state.warning, /ended unexpectedly/);
-  assert.doesNotMatch(setup.sensor.state.warning, /expected possibility/);
+  assert.doesNotMatch(setup.sensor.state.warning, /can be expected/);
+});
+
+test("link loss before a reconnect reading is unexpected even when an older reading remains", async () => {
+  let loseDuringRead = false;
+  let setup;
+  setup = fixture({
+    wait: async () => {
+      if (loseDuringRead) setup.loseLink();
+    },
+  });
+  await setup.sensor.connect();
+  const previous = setup.sensor.state.reading;
+  setup.loseLink();
+  loseDuringRead = true;
+  await setup.sensor.reconnect();
+  assert.equal(setup.sensor.state.reading, previous);
+  assert.match(setup.sensor.state.warning, /ended unexpectedly/);
+  assert.doesNotMatch(setup.sensor.state.warning, /can be expected/);
 });
 
 test("a user disconnect is not reported as link loss and stays reconnectable", async () => {
