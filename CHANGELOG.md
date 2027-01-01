@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ci:** track shared workflow releases ([#29](https://github.com/DevSecNinja/flower-care-pwa/issues/29)) ([26fff6f](https://github.com/DevSecNinja/flower-care-pwa/commit/26fff6f3971beca618f2414d796d423098aeb684))
+
 ## [0.3.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.2.0...v0.3.0) (2027-01-01)
 
 
