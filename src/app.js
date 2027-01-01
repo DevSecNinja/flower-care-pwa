@@ -1,4 +1,5 @@
-import { html, LitElement } from "lit";
+import { html, LitElement, svg } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { History, METRICS, statistics } from "./history.js";
 import { Sensor } from "./sensor.js";
 import "./style.css";
@@ -161,16 +162,22 @@ class FlowerCare extends LitElement {
             : html`
           <div class="history-controls">
             <label>Plant
-              <select .value=${this.selectedPlant} @change=${(event) => {
+              <select @change=${(event) => {
                 this.selectedPlant = event.target.value;
               }}>
-                ${sensors.map((item, i) => html`<option value=${item.id}>${this.plantName(item, i)}</option>`)}
+                ${sensors.map(
+                  (item, i) =>
+                    html`<option value=${item.id} .selected=${item.id === this.selectedPlant}>${this.plantName(item, i)}</option>`,
+                )}
               </select>
             </label>
-            <form @submit=${this.renamePlant}>
-              <label>Local plant label <input name="label" .value=${sensor.label} maxlength="100" placeholder=${sensor.name} /></label>
-              <button type="submit">Save label</button>
-            </form>
+            ${keyed(
+              sensor.id,
+              html`<form @submit=${this.renamePlant}>
+                <label>Local plant label <input name="label" .value=${sensor.label} maxlength="100" placeholder=${sensor.name} /></label>
+                <button type="submit">Save label</button>
+              </form>`,
+            )}
             <label>Metric
               <select .value=${this.selectedMetric} @change=${(event) => {
                 this.selectedMetric = event.target.value;
@@ -192,7 +199,7 @@ class FlowerCare extends LitElement {
               <polyline points=${points.join(" ")}></polyline>
               ${points.map((point) => {
                 const [x, y] = point.split(",");
-                return html`<circle cx=${x} cy=${y} r="4"></circle>`;
+                return svg`<circle cx=${x} cy=${y} r="4"></circle>`;
               })}
             </svg>
             <p class="graph-range">${format(min)} to ${format(max)} ${metric.unit} · ${new Date(first).toLocaleString()} to ${new Date(last).toLocaleString()}</p>
