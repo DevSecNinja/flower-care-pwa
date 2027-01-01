@@ -122,6 +122,17 @@ function fixture({ batteryError, serviceError, wait = async () => {}, connect } 
   };
 }
 
+async function waitForMockStart(started, pending) {
+  const result = await Promise.race([
+    started.promise.then(() => "started"),
+    pending.then(
+      () => "settled",
+      () => "settled",
+    ),
+  ]);
+  assert.equal(result, "started", "The connection attempt settled before the mock handshake started.");
+}
+
 test("connects with proven UUIDs, enables live mode, waits, reads and refreshes", async () => {
   const waits = [];
   const { sensor, writes, disconnects } = fixture({ wait: async (ms) => waits.push(ms) });
@@ -198,14 +209,16 @@ test("chooser cancellation and unavailable Bluetooth are actionable", async () =
 
 test("serializes operations and discards a read disconnected during the sensor delay", async () => {
   let resume;
+  const started = Promise.withResolvers();
   const { sensor, requests } = fixture({
     wait: () =>
       new Promise((resolve) => {
+        started.resolve();
         resume = resolve;
       }),
   });
   const pending = sensor.connect();
-  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  await waitForMockStart(started, pending);
   await sensor.connect();
   await sensor.refresh();
   assert.equal(requests(), 1);
@@ -219,14 +232,16 @@ test("serializes operations and discards a read disconnected during the sensor d
 
 test("a connection resolving after disconnect is closed instead of resurrected", async () => {
   let resume;
+  const started = Promise.withResolvers();
   const { sensor, device } = fixture({
     connect: () =>
       new Promise((resolve) => {
+        started.resolve();
         resume = resolve;
       }),
   });
   const pending = sensor.connect();
-  while (!resume) await new Promise((resolve) => setImmediate(resolve));
+  await waitForMockStart(started, pending);
   sensor.disconnect();
   resume();
   await pending;
@@ -427,6 +442,26 @@ test("cancelling the chooser keeps the previous sensor reconnectable", async () 
   assert.equal(sensor.state.deviceId, "synthetic-sensor-a");
   await sensor.reconnect();
   assert.equal(sensor.state.connected, true);
+});
+
+test("cancelling sensor selection keeps the active connection and reading", async () => {
+  const { sensor, device, disconnects } = fixture();
+  await sensor.connect();
+  const previous = sensor.state.reading;
+  sensor.bluetooth = {
+    async requestDevice() {
+      throw new DOMException("Cancelled", "NotFoundError");
+    },
+  };
+
+  await sensor.connect();
+
+  assert.equal(sensor.state.connected, true);
+  assert.equal(sensor.state.busy, false);
+  assert.equal(device.gatt.connected, true);
+  assert.equal(disconnects(), 0);
+  assert.equal(sensor.state.reading, previous);
+  assert.match(sensor.state.error, /No sensor selected/);
 });
 
 test("a same-named replacement chosen during link loss gets its own identity and readings", async () => {

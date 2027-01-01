@@ -4,22 +4,24 @@ A small, local-first PWA for checking a plant's surroundings directly from a
 Mi Flora / HHCC Flower Care Bluetooth Low Energy sensor. Built with Lit, Vite,
 and browser APIs. No account, backend, hub, analytics, or cloud sensor storage.
 
-**Production address (not live yet):** `https://flower-care.ravensberg.org/`.
-The custom domain currently returns HTTP 404 because production has not been
-deployed. The custom domain and DNS are owner-managed; see the production
-prerequisites below. Use the deployed acceptance site at
-[acceptance.flower-care-pwa.pages.dev](https://acceptance.flower-care-pwa.pages.dev/).
+**Production:** [flower-care.ravensberg.org](https://flower-care.ravensberg.org/).
+The site is live on the owner-managed custom domain. The
+[acceptance site](https://acceptance.flower-care-pwa.pages.dev/) is also available.
 
 ## Use it
 
 1. Open the site over **HTTPS**, or use localhost during development.
-2. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
+2. Place the metal probe in the root zone about halfway between the stem and
+   pot edge, avoiding the stem and thick roots. Insert at least two-thirds of
+   the metal probe, leaving the plastic head above soil and exposed to the
+   plant's light. Moisten hard or dry soil first; do not force the probe.
+3. Enable Bluetooth and allow the browser's Bluetooth permissions. Keep the
    sensor nearby and close other apps connected to it.
-3. Choose **Connect sensor**, then select a device named `Flower care`,
+4. Choose **Connect sensor**, then select a device named `Flower care`,
    `Flower Care`, or beginning with `HHCC` in the browser picker.
-4. Read temperature, light, soil moisture, conductivity, and battery.
+5. Read temperature, light, soil moisture, conductivity, and battery.
    **Refresh** takes another snapshot. **Disconnect** releases the probe.
-5. After a disconnect, **Reconnect** connects to the same sensor and takes a new
+6. After a disconnect, **Reconnect** connects to the same sensor and takes a new
    reading without reopening the picker. **Choose sensor** opens the picker.
 
 You can use multiple probes sequentially: choose a different sensor in the
@@ -49,9 +51,11 @@ Chromium's picker shows **Paired** when this site already has permission to use
 a sensor. It does not show that a Bluetooth connection is open. A connection
 (GATT link) is separate and can end while the permission remains.
 
-The app does not close the connection after a successful read. It closes it when
-you choose **Disconnect** or a sensor in the picker, when connecting fails or is
-cancelled, and when the page closes. If the link ends before a reading, the app
+The app does not close the connection after a successful read. Opening **Choose
+sensor** leaves the current connection open; cancelling the picker keeps that
+sensor connected. Selecting a replacement releases the old connection and tries
+the selected sensor. **Disconnect** releases the current connection, and the
+page also releases it when it closes. If the link ends before a reading, the app
 reports an unexpected disconnect. After a successful reading, it notes that in
 the setup tested, a disconnect shortly afterward can be expected with some Flower
 Care sensors. This does not establish why a particular connection ended. The
@@ -100,11 +104,11 @@ activity or automatic reconnection is used.
 ## Install and offline use
 
 Use the browser's install-app menu, or the Install button when offered.
-One successful online visit caches the production app shell. It can then open
-offline and take Bluetooth readings on supported browsers. First use needs
-internet access. A page left open during an update keeps its existing app
-version; close all app tabs/windows and reopen to activate a downloaded update.
-Bluetooth permissions and connections may need to be granted again.
+After the service worker controls the page and the app confirms that its shell
+is ready, it can open offline and take Bluetooth readings on supported browsers.
+First use needs internet access. A page left open during an update keeps its
+existing app version; close all app tabs/windows and reopen to activate a
+downloaded update. Bluetooth permissions and connections may need to be granted again.
 Worker update checks and precache downloads bypass the browser's HTTP cache.
 Updates deliberately do not force activation or reload an open page, which
 would interrupt a live Bluetooth connection. The entire local shell must
@@ -129,8 +133,9 @@ mise exec -- npm run preview
 ```
 
 `dist/` is the complete static site. The build generates PNG install icons and
-a versioned service worker that precaches the emitted local assets. Its cache
-version includes the assets, response headers, and worker template, so updates
+a versioned service worker that precaches the emitted local assets with
+SHA-256 integrity checks, so mixed builds fail to install. Its cache version
+includes the shell, assets, response headers, and worker template, so updates
 never overwrite the active version's cache during installation. The app shell
 records `APP_COMMIT_SHA` (shared workflow) or `CF_PAGES_COMMIT_SHA` (Pages Git
 integration); builds without either are explicitly marked `local`.
@@ -184,13 +189,12 @@ is duplicated locally.
 
 The production address is `https://flower-care.ravensberg.org/`. Its Pages
 **Custom domains** association and DNS are owner-managed; this repository
-does not create or modify either. Adding the domain in Pages alone does not
-guarantee that DNS, its certificate, or a production deployment is ready.
+does not create or modify either. The hostname is live and serves the
+production deployment from `main`.
 
 A standard Pages custom domain serves the project's **production** deployment,
 not the `acceptance` preview. The project uses `main` as its Cloudflare
-production branch. The first successful main deployment and hostname
-verification are still needed before the production address can be used.
+production branch. Pushes to `main` update the production site.
 
 Alternatively, the owner can explicitly configure a
 [custom branch alias](https://developers.cloudflare.com/pages/how-to/custom-branch-aliases/)
@@ -202,13 +206,13 @@ for acceptance. That route requires a proxied Cloudflare DNS record targeting
 The shared blueprint still owns building and uploading the site. Once a
 deployment succeeds, a read-only caller job runs the app-specific
 `scripts/verify-deployment.js` smoke check. No Cloudflare credentials or npm
-install are needed for verification. It checks HTTPS, the actual app shell,
-JavaScript/CSS responses, install manifest and PNG dimensions, and that the
-offline worker's actual precache list includes the root page and published
-bundles. It follows the manifest link in the HTML and rejects redirects and
-external assets. Each verification job requires the expected Git commit in the
-served HTML, retrying stale aliases and transient publication failures before
-failing the job explicitly.
+install are needed for verification. It checks HTTPS, executable JavaScript
+and stylesheet links in the actual app shell, the install manifest and every
+advertised PNG, and each URL and content type in the worker's actual precache.
+It rejects the redundant `/index.html` entry, redirects, and external assets.
+Each verification job requires the expected Git commit in the served HTML,
+retrying stale aliases and transient publication failures before failing the
+job explicitly.
 
 Acceptance checks **only the acceptance URL**. Production verification runs
 only after a successful shared workflow on a push to `main`. For that event,
@@ -230,13 +234,11 @@ deployment rather than just site health. Both workflow checks always do
 this. Without that argument, the command reports the served commit but does
 not require a particular revision.
 
-The second command is expected to fail until the owner-managed hostname
-serves a complete deployment. These checks do not request Bluetooth access
-or connect to a probe. Unit tests use local responses without network access.
-The Markdown link check does not treat the not-yet-live production address
-as an active link. Make it clickable once production is deployed. It also
-excludes Vite's source `index.html`, whose public and generated URLs are
-validated against the built deployment by the Pages smoke check instead.
+Both addresses are live. These checks do not request Bluetooth access or
+connect to a probe. Unit tests use local responses without network access.
+The link check also excludes Vite's source `index.html`, whose public and
+generated URLs are validated against the built deployment by the Pages smoke
+check instead.
 
 ## Releases
 

@@ -17,6 +17,7 @@ async function worker() {
   };
   const source = (await readFile(new URL("../scripts/sw-template.js", import.meta.url), "utf8"))
     .replace("__VERSION__", "test")
+    .replace("__INTEGRITY__", '{"/":"sha256-test","/app.js":"sha256-test"}')
     .replace('["__ASSETS__"]', '["/", "/app.js"]');
   runInNewContext(source, {
     URL,
@@ -64,6 +65,7 @@ test("precaches the shell and removes only old caches belonging to this app", as
     ["/", "/app.js"],
   );
   assert.ok(added.every((request) => request.cache === "reload"));
+  assert.ok(added.every((request) => request.integrity === "sha256-test"));
   handlers.activate({
     waitUntil(promise) {
       pending = promise;
