@@ -315,6 +315,46 @@ h3 {
   color: white;
   background: var(--green);
 }
+.clear-history {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.danger {
+  color: #a3321c;
+  border-color: #d7a99c;
+}
+.danger:where(:hover):not(:disabled) {
+  background: #f6e3dc;
+}
+.confirm-clear {
+  max-width: min(520px, calc(100% - 36px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fffef9;
+  color: var(--ink);
+}
+.confirm-clear::backdrop {
+  background: rgb(31 42 33 / 45%);
+}
+.confirm-clear form {
+  display: block;
+}
+.confirm-clear h3 {
+  font-size: 1.125rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+.history-message:empty {
+  margin: 0;
+}
 .history-chart {
   margin: 20px 0;
   padding: 16px;

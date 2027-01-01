@@ -11,6 +11,7 @@ function validHistory(value) {
   return (
     value &&
     value.version === 1 &&
+    (value.clears === undefined || (Number.isInteger(value.clears) && value.clears >= 0)) &&
     Array.isArray(value.sensors) &&
     new Set(value.sensors.map((sensor) => sensor?.id)).size === value.sensors.length &&
     new Set(value.sensors.flatMap((sensor) => sensor?.aliases || [])).size ===
@@ -28,6 +29,7 @@ function validHistory(value) {
         Array.isArray(sensor.aliases) &&
         sensor.aliases.length > 0 &&
         sensor.aliases.every((alias) => typeof alias === "string" && alias.length > 0) &&
+        (sensor.cleared === undefined || (Number.isInteger(sensor.cleared) && sensor.cleared >= 0)) &&
         Array.isArray(sensor.readings) &&
         new Set(sensor.readings.map((reading) => JSON.stringify([reading?.deviceId, reading?.updated]))).size ===
           sensor.readings.length &&
@@ -158,6 +160,7 @@ export class History {
     this.storage = storage;
     this.makeId = makeId;
     this.locks = locks;
+    this.measurements = new WeakMap();
   }
 
   load() {
@@ -180,6 +183,20 @@ export class History {
     return this.locks.request(HISTORY_KEY, operation);
   }
 
+  // Records the shared clear counter when a reading is measured, so saving can reject readings measured before
+  // their plant was cleared, in any tab and whether or not the sensor was linked yet. Each measurement has its own
+  // Date object, which its battery update reuses, so both map to one record even when the clock repeats a time.
+  stamp(reading) {
+    if (this.measurements.has(reading.updated)) return;
+    let clears;
+    try {
+      clears = this.load().clears ?? 0;
+    } catch {
+      // Saving reports unreadable history; an unstamped reading is treated as current.
+    }
+    this.measurements.set(reading.updated, clears);
+  }
+
   save(deviceId, name, readings, plantId, label = "") {
     return this.update(() => this.saveLocked(deviceId, name, readings, plantId, label));
   }
@@ -199,6 +216,9 @@ export class History {
       sensor.aliases.push(deviceId);
     }
     for (const reading of readings) {
+      // Readings measured before a clear, such as a late battery update, must not bring cleared history back.
+      const measured = this.measurements.get(reading.updated);
+      if (measured !== undefined && measured < (sensor.cleared ?? 0)) continue;
       const snapshot = {
         deviceId,
         updated: reading.updated.toISOString(),
@@ -229,6 +249,23 @@ export class History {
     const sensor = history.sensors.find((item) => item.id === deviceId);
     if (!sensor) throw new Error("This sensor is no longer in saved history.");
     sensor.label = label.trim();
+    this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
+    return history;
+  }
+
+  clearReadings(plantId) {
+    return this.update(() => this.clearReadingsLocked(plantId));
+  }
+
+  // Keeps the plant, its label and its sensor IDs so the same probe keeps saving here.
+  clearReadingsLocked(plantId) {
+    const history = this.load();
+    const sensor = history.sensors.find((item) => item.id === plantId);
+    if (!sensor) throw new Error("This plant is no longer in saved history.");
+    // A clear counter instead of a time cutoff keeps this correct when the device clock changes.
+    history.clears = (history.clears ?? 0) + 1;
+    sensor.cleared = history.clears;
+    sensor.readings = [];
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return history;
   }

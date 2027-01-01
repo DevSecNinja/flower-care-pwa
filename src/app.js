@@ -24,6 +24,8 @@ class FlowerCare extends LitElement {
     chartWidth: { state: true },
     storageError: { state: true },
     pendingDevices: { state: true },
+    historyMessage: { state: true },
+    clearingPlant: { state: true },
   };
 
   constructor() {
@@ -40,6 +42,7 @@ class FlowerCare extends LitElement {
       if (width) this.chartWidth = Math.max(280, width);
     });
     this.storageError = "";
+    this.historyMessage = "";
     this.pendingDevices = new Map();
     this.savingDevices = new Set();
     this.lastReading = null;
@@ -93,6 +96,7 @@ class FlowerCare extends LitElement {
     const previous = pending.get(deviceId);
     const entry = { name, readings: [...(previous?.readings || [])] };
     const index = entry.readings.findIndex((item) => item.updated.getTime() === reading.updated.getTime());
+    this.history?.stamp(reading);
     if (index < 0) entry.readings.push(reading);
     else entry.readings[index] = reading;
     pending.set(deviceId, entry);
@@ -136,11 +140,41 @@ class FlowerCare extends LitElement {
 
   async renamePlant(event) {
     event.preventDefault();
+    this.historyMessage = "";
     try {
       this.savedHistory = await this.history.rename(this.selectedPlant, new FormData(event.currentTarget).get("label"));
       this.storageError = "";
     } catch (error) {
       this.storageError = `Could not save the plant label: ${error.message}`;
+    }
+  }
+
+  async confirmClearHistory(plantId) {
+    this.clearingPlant = plantId;
+    this.historyMessage = "";
+    await this.updateComplete;
+    const dialog = this.querySelector(".confirm-clear");
+    if (dialog.open) return;
+    // Escape keeps the previous returnValue, so reset it to treat Escape as Cancel.
+    dialog.returnValue = "";
+    dialog.showModal();
+  }
+
+  async clearHistoryClosed(event) {
+    const plantId = this.clearingPlant;
+    this.clearingPlant = undefined;
+    if (event.currentTarget.returnValue !== "clear" || !plantId) return;
+    try {
+      this.savedHistory = await this.history.clearReadings(plantId);
+      this.activeSnapshot = null;
+      this.storageError = "";
+      const sensors = this.savedHistory.sensors;
+      const sensor = sensors.find((item) => item.id === plantId);
+      this.historyMessage = `History cleared for ${this.plantName(sensor, sensors.indexOf(sensor))}. If this sensor now monitors a different plant, update its name.`;
+      await this.updateComplete;
+      if (this.selectedPlant === plantId) this.querySelector('.history-controls input[name="label"]')?.focus();
+    } catch (error) {
+      this.storageError = `Could not clear the plant history: ${error.message}`;
     }
   }
 
@@ -267,6 +301,8 @@ class FlowerCare extends LitElement {
   renderHistory() {
     const sensors = this.savedHistory.sensors;
     const sensor = sensors.find((item) => item.id === this.selectedPlant);
+    // The dialog describes the plant captured when it opened, even if the editor selection changes meanwhile.
+    const clearing = sensors.find((item) => item.id === this.clearingPlant) || sensor;
     const series = this.series;
     const snapshotCount = series.reduce((total, { readings }) => total + readings.length, 0);
     return html`
@@ -322,9 +358,10 @@ class FlowerCare extends LitElement {
             ? html`<p>No saved readings yet. Connect a sensor and choose where to save its first snapshot.</p>`
             : html`
           <div class="history-controls">
-            <label>Plant to rename
+            <label>Plant to edit
               <select @change=${(event) => {
                 this.selectedPlant = event.target.value;
+                this.historyMessage = "";
               }}>
                 ${sensors.map(
                   (item, i) =>
@@ -340,7 +377,26 @@ class FlowerCare extends LitElement {
                 <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
               </form>`,
             )}
+            <div class="clear-history">
+              <button type="button" class="danger" ?disabled=${!sensor.readings.length}
+                @click=${() => this.confirmClearHistory(sensor.id)}>Clear history</button>
+              <p class="hint">${sensor.readings.length ? "For when this sensor moves to another plant." : "This plant has no saved snapshots."}</p>
+            </div>
+            <dialog class="confirm-clear" aria-labelledby="clear-title" aria-describedby="clear-description"
+              @close=${this.clearHistoryClosed}>
+              <form method="dialog">
+                <h3 id="clear-title">Clear history for ${this.plantName(clearing, sensors.indexOf(clearing))}?</h3>
+                <p id="clear-description">This permanently removes ${clearing.readings.length} saved snapshot(s) for this plant
+                  from this browser. It cannot be undone, and no backup is kept. The plant name and its sensor stay, so new
+                  readings from this sensor keep saving here. Other plants are not affected.</p>
+                <div class="dialog-buttons">
+                  <button type="submit" value="cancel" autofocus>Cancel</button>
+                  <button type="submit" value="clear" class="danger">Clear history</button>
+                </div>
+              </form>
+            </dialog>
           </div>
+          <p class="history-message" role="status">${this.historyMessage}</p>
           <fieldset class="plant-selection">
             <legend>Plants to compare</legend>
             ${sensors.map(

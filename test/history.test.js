@@ -127,6 +127,116 @@ test("unavailable locks reject writes and preserve existing storage", async () =
   assert.equal(storage.getItem(HISTORY_KEY), before);
 });
 
+test("clearing one plant's history keeps other plants, its label and its sensor association", async () => {
+  const { storage, history } = fixture();
+  const fern = (await history.save("device-a", "Flower care", [reading()], null, "Fern")).sensors[0].id;
+  await history.save("device-a", "Flower care", [reading(new Date("2026-01-02T12:00:00Z"))]);
+  await history.save("device-b", "Flower care", [reading()], null, "Rose");
+  const rose = structuredClone(history.load().sensors[1]);
+
+  const cleared = await history.clearReadings(fern);
+  assert.deepEqual(cleared.sensors[0].readings, []);
+  assert.equal(cleared.sensors[0].label, "Fern");
+  assert.deepEqual(cleared.sensors[0].aliases, ["device-a"]);
+  assert.deepEqual(cleared.sensors[1], rose);
+  assert.deepEqual(new History(storage).load(), cleared);
+
+  const next = await history.save("device-a", "Flower care", [reading(new Date("2026-02-01T12:00:00Z"))]);
+  assert.equal(next.sensors.length, 2);
+  assert.deepEqual(
+    next.sensors[0].readings.map(({ updated }) => updated),
+    ["2026-02-01T12:00:00.000Z"],
+  );
+});
+
+test("readings measured before a clear stay cleared, whatever the clock says", async () => {
+  const { storage, locks, history } = fixture();
+  const other = new History(storage, () => "other-id", locks);
+  const measure = (source, updated) => {
+    const snapshot = reading(new Date(updated));
+    source.stamp(snapshot);
+    return snapshot;
+  };
+  const fern = (await history.save("device-a", "Flower care", [reading()], null)).sensors[0].id;
+  const measured = measure(history, "2026-01-05T12:00:00Z");
+  await history.save("device-a", "Flower care", [measured]);
+  // Another tab measured this reading before the clear but has not saved it yet.
+  const pending = measure(other, "2026-01-04T12:00:00Z");
+
+  await history.clearReadings(fern);
+  const late = { ...measured, battery: 80 };
+  history.stamp(late);
+  assert.deepEqual((await history.save("device-a", "Flower care", [late])).sensors[0].readings, []);
+  assert.deepEqual((await other.save("device-a", "Flower care", [pending])).sensors[0].readings, []);
+
+  // The clock has moved back: a new reading is stamped before every cleared one but still saves.
+  const fresh = measure(history, "2026-01-01T12:00:00Z");
+  assert.equal((await history.save("device-a", "Flower care", [fresh])).sensors[0].readings.length, 1);
+
+  await history.clearReadings(fern);
+  await history.save("device-a", "Flower care", [late, fresh]);
+  assert.deepEqual((await other.save("device-a", "Flower care", [pending])).sensors[0].readings, []);
+  // A new measurement whose clock repeats an earlier measurement's exact time is not its battery update.
+  const repeated = measure(history, "2026-01-05T12:00:00Z");
+  await history.clearReadings(fern);
+  const sameTime = measure(history, "2026-01-05T12:00:00Z");
+  assert.deepEqual(
+    (await history.save("device-a", "Flower care", [repeated, sameTime])).sensors[0].readings.map(
+      ({ updated }) => updated,
+    ),
+    ["2026-01-05T12:00:00.000Z"],
+  );
+});
+
+test("a battery update for a newly linked sensor's first reading stays cleared", async () => {
+  const { storage, locks, history } = fixture();
+  const other = new History(storage, () => "other-id", locks);
+  const first = reading();
+  history.stamp(first);
+  const plant = (await history.save("device-new", "Flower care", [first], null)).sensors[0].id;
+  await history.clearReadings(plant);
+  const battery = { ...first, battery: 55 };
+  history.stamp(battery);
+  assert.deepEqual((await history.save("device-new", "Flower care", [battery])).sensors[0].readings, []);
+
+  // The battery update arrives while the first save waits for the lock, and another tab clears in between.
+  const next = reading(new Date("2026-01-02T12:00:00Z"));
+  history.stamp(next);
+  const association = history.save("device-other", "Flower care", [next], null);
+  const clear = other.clearReadings("id-2");
+  const queued = { ...next, battery: 40 };
+  history.stamp(queued);
+  const result = await Promise.all([association, clear, history.save("device-other", "Flower care", [queued])]);
+  assert.deepEqual(result[2].sensors[1].readings, []);
+});
+
+test("another tab's reading from a then-unlinked sensor stays cleared, and other plants are unaffected", async () => {
+  const { storage, locks, history } = fixture();
+  const other = new History(storage, () => "other-id", locks);
+  const rose = (await other.save("device-b", "Flower care", [reading()], null, "Rose")).sensors[0].id;
+  const roseReading = reading(new Date("2026-01-03T12:00:00Z"));
+  other.stamp(roseReading);
+  // This tab measured the probe before the other tab linked it to a plant and cleared that plant.
+  const unlinked = reading(new Date("2026-01-03T12:00:00Z"));
+  other.stamp(unlinked);
+  const fern = (await history.save("device-a", "Flower care", [reading()], null, "Fern")).sensors[1].id;
+  await history.clearReadings(fern);
+
+  const saved = await other.save("device-a", "Flower care", [unlinked]);
+  assert.deepEqual(saved.sensors[1].readings, []);
+  const roses = await other.save("device-b", "Flower care", [roseReading]);
+  assert.equal(roses.sensors.find(({ id }) => id === rose).readings.length, 2);
+});
+
+test("clearing an unknown plant or without locks leaves storage unchanged", async () => {
+  const { storage, history } = fixture();
+  await history.save("device-a", "Sensor", [reading()], null);
+  const before = storage.getItem(HISTORY_KEY);
+  await assert.rejects(history.clearReadings("missing"), /no longer in saved history/);
+  await assert.rejects(new History(storage, () => "id", null).clearReadings("id-1"), /Web Locks/);
+  assert.equal(storage.getItem(HISTORY_KEY), before);
+});
+
 test("shared periods filter selected plants inclusively, sort snapshots and leave saved data unchanged", () => {
   const now = Date.parse("2026-02-01T12:00:00Z");
   const day = 24 * 60 * 60 * 1000;
