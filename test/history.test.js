@@ -152,28 +152,34 @@ test("clearing one plant's history keeps other plants, its label and its sensor 
 test("readings measured before a clear stay cleared, whatever the clock says", async () => {
   const { storage, locks, history } = fixture();
   const other = new History(storage, () => "other-id", locks);
+  const measure = (source, updated) => {
+    const snapshot = reading(new Date(updated));
+    source.stamp("device-a", snapshot);
+    return snapshot;
+  };
   const fern = (await history.save("device-a", "Flower care", [reading()], null)).sensors[0].id;
-  const measured = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
+  const measured = measure(history, "2026-01-05T12:00:00Z");
   await history.save("device-a", "Flower care", [measured]);
   // Another tab measured this reading before the clear but has not saved it yet.
-  const pending = other.stamp("device-a", reading(new Date("2026-01-04T12:00:00Z")));
+  const pending = measure(other, "2026-01-04T12:00:00Z");
 
   await history.clearReadings(fern);
-  const late = history.stamp("device-a", { ...measured, battery: 80 });
+  const late = { ...measured, battery: 80 };
+  history.stamp("device-a", late);
   assert.deepEqual((await history.save("device-a", "Flower care", [late])).sensors[0].readings, []);
   assert.deepEqual((await other.save("device-a", "Flower care", [pending])).sensors[0].readings, []);
 
   // The clock has moved back: a new reading is stamped before every cleared one but still saves.
-  const fresh = history.stamp("device-a", reading(new Date("2026-01-01T12:00:00Z")));
+  const fresh = measure(history, "2026-01-01T12:00:00Z");
   assert.equal((await history.save("device-a", "Flower care", [fresh])).sensors[0].readings.length, 1);
 
   await history.clearReadings(fern);
-  const again = await history.save("device-a", "Flower care", [late, pending, fresh]);
-  assert.deepEqual(again.sensors[0].readings, []);
-  // A new measurement whose clock repeats the last measurement's exact time is not its battery update.
-  const repeated = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
+  await history.save("device-a", "Flower care", [late, fresh]);
+  assert.deepEqual((await other.save("device-a", "Flower care", [pending])).sensors[0].readings, []);
+  // A new measurement whose clock repeats an earlier measurement's exact time is not its battery update.
+  const repeated = measure(history, "2026-01-05T12:00:00Z");
   await history.clearReadings(fern);
-  const sameTime = history.stamp("device-a", reading(new Date("2026-01-05T12:00:00Z")));
+  const sameTime = measure(history, "2026-01-05T12:00:00Z");
   assert.deepEqual(
     (await history.save("device-a", "Flower care", [repeated, sameTime])).sensors[0].readings.map(
       ({ updated }) => updated,
@@ -183,12 +189,25 @@ test("readings measured before a clear stay cleared, whatever the clock says", a
 });
 
 test("a battery update for a newly linked sensor's first reading stays cleared", async () => {
-  const { history } = fixture();
-  const first = history.stamp("device-new", reading());
+  const { storage, locks, history } = fixture();
+  const other = new History(storage, () => "other-id", locks);
+  const first = reading();
+  history.stamp("device-new", first);
   const plant = (await history.save("device-new", "Flower care", [first], null)).sensors[0].id;
   await history.clearReadings(plant);
-  const battery = history.stamp("device-new", { ...first, battery: 55 });
+  const battery = { ...first, battery: 55 };
+  history.stamp("device-new", battery);
   assert.deepEqual((await history.save("device-new", "Flower care", [battery])).sensors[0].readings, []);
+
+  // The battery update arrives while the first save waits for the lock, and another tab clears in between.
+  const next = reading(new Date("2026-01-02T12:00:00Z"));
+  history.stamp("device-other", next);
+  const association = history.save("device-other", "Flower care", [next], null);
+  const clear = other.clearReadings("id-2");
+  const queued = { ...next, battery: 40 };
+  history.stamp("device-other", queued);
+  const result = await Promise.all([association, clear, history.save("device-other", "Flower care", [queued])]);
+  assert.deepEqual(result[2].sensors[1].readings, []);
 });
 
 test("clearing an unknown plant or without locks leaves storage unchanged", async () => {

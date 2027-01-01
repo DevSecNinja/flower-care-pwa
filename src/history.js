@@ -159,6 +159,7 @@ export class History {
     this.storage = storage;
     this.makeId = makeId;
     this.locks = locks;
+    this.measurements = new WeakMap();
   }
 
   load() {
@@ -182,23 +183,19 @@ export class History {
   }
 
   // Records how often the plant was cleared when a reading is measured, so saving can reject readings from
-  // before a later clear. A battery update reuses its measurement's Date object and keeps that measurement's count;
-  // a new measurement gets a new Date even when the clock repeats a time.
+  // before a later clear. Each measurement has its own Date object, which its battery update reuses, so every copy of
+  // a measurement shares one record even when the clock repeats a time.
   stamp(deviceId, reading) {
-    const last = this.lastStamp;
-    // Unstamped readings, such as those from a sensor not yet linked to a plant, are treated as current.
+    if (this.measurements.has(reading.updated)) return;
+    // A sensor not yet linked to a plant has no count until its first save, and unreadable history has none.
     let clears;
-    if (last?.deviceId === deviceId && last.updated === reading.updated) clears = last.clears;
-    else {
-      try {
-        const sensor = this.load().sensors.find((item) => item.aliases.includes(deviceId));
-        clears = sensor ? (sensor.clears ?? 0) : undefined;
-      } catch {
-        // Saving reports unreadable history.
-      }
+    try {
+      const sensor = this.load().sensors.find((item) => item.aliases.includes(deviceId));
+      clears = sensor ? (sensor.clears ?? 0) : undefined;
+    } catch {
+      // Saving reports unreadable history.
     }
-    this.lastStamp = { deviceId, updated: reading.updated, clears };
-    return { ...reading, clears };
+    this.measurements.set(reading.updated, { clears });
   }
 
   save(deviceId, name, readings, plantId, label = "") {
@@ -221,7 +218,8 @@ export class History {
     }
     for (const reading of readings) {
       // Readings measured before a clear, such as a late battery update, must not bring cleared history back.
-      if (reading.clears !== undefined && reading.clears < (sensor.clears ?? 0)) continue;
+      const measured = this.measurements.get(reading.updated)?.clears;
+      if (measured !== undefined && measured < (sensor.clears ?? 0)) continue;
       const snapshot = {
         deviceId,
         updated: reading.updated.toISOString(),
@@ -240,11 +238,11 @@ export class History {
     sensor.name = name;
     if (!validHistory(history)) throw new Error("The reading has an unexpected format and was not saved.");
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
-    // A reading from a sensor that was not yet linked takes the plant's count once saved, so its battery update
-    // cannot restore it after a clear.
-    const last = this.lastStamp;
-    if (last?.deviceId === deviceId && last.clears === undefined && readings.some((r) => r.updated === last.updated)) {
-      last.clears = sensor.clears ?? 0;
+    // A reading from a sensor that was not yet linked takes the plant's count once saved, so its battery update,
+    // even one already queued, cannot restore it after a clear.
+    for (const reading of readings) {
+      const measurement = this.measurements.get(reading.updated);
+      if (measurement && measurement.clears === undefined) measurement.clears = sensor.clears ?? 0;
     }
     return history;
   }
