@@ -11,6 +11,7 @@ function validHistory(value) {
   return (
     value &&
     value.version === 1 &&
+    (value.clears === undefined || (Number.isInteger(value.clears) && value.clears >= 0)) &&
     Array.isArray(value.sensors) &&
     new Set(value.sensors.map((sensor) => sensor?.id)).size === value.sensors.length &&
     new Set(value.sensors.flatMap((sensor) => sensor?.aliases || [])).size ===
@@ -28,7 +29,7 @@ function validHistory(value) {
         Array.isArray(sensor.aliases) &&
         sensor.aliases.length > 0 &&
         sensor.aliases.every((alias) => typeof alias === "string" && alias.length > 0) &&
-        (sensor.clears === undefined || (Number.isInteger(sensor.clears) && sensor.clears >= 0)) &&
+        (sensor.cleared === undefined || (Number.isInteger(sensor.cleared) && sensor.cleared >= 0)) &&
         Array.isArray(sensor.readings) &&
         new Set(sensor.readings.map((reading) => JSON.stringify([reading?.deviceId, reading?.updated]))).size ===
           sensor.readings.length &&
@@ -182,20 +183,18 @@ export class History {
     return this.locks.request(HISTORY_KEY, operation);
   }
 
-  // Records how often the plant was cleared when a reading is measured, so saving can reject readings from
-  // before a later clear. Each measurement has its own Date object, which its battery update reuses, so every copy of
-  // a measurement shares one record even when the clock repeats a time.
-  stamp(deviceId, reading) {
+  // Records the shared clear counter when a reading is measured, so saving can reject readings measured before
+  // their plant was cleared, in any tab and whether or not the sensor was linked yet. Each measurement has its own
+  // Date object, which its battery update reuses, so both map to one record even when the clock repeats a time.
+  stamp(reading) {
     if (this.measurements.has(reading.updated)) return;
-    // A sensor not yet linked to a plant has no count until its first save, and unreadable history has none.
     let clears;
     try {
-      const sensor = this.load().sensors.find((item) => item.aliases.includes(deviceId));
-      clears = sensor ? (sensor.clears ?? 0) : undefined;
+      clears = this.load().clears ?? 0;
     } catch {
-      // Saving reports unreadable history.
+      // Saving reports unreadable history; an unstamped reading is treated as current.
     }
-    this.measurements.set(reading.updated, { clears });
+    this.measurements.set(reading.updated, clears);
   }
 
   save(deviceId, name, readings, plantId, label = "") {
@@ -218,8 +217,8 @@ export class History {
     }
     for (const reading of readings) {
       // Readings measured before a clear, such as a late battery update, must not bring cleared history back.
-      const measured = this.measurements.get(reading.updated)?.clears;
-      if (measured !== undefined && measured < (sensor.clears ?? 0)) continue;
+      const measured = this.measurements.get(reading.updated);
+      if (measured !== undefined && measured < (sensor.cleared ?? 0)) continue;
       const snapshot = {
         deviceId,
         updated: reading.updated.toISOString(),
@@ -238,12 +237,6 @@ export class History {
     sensor.name = name;
     if (!validHistory(history)) throw new Error("The reading has an unexpected format and was not saved.");
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
-    // A reading from a sensor that was not yet linked takes the plant's count once saved, so its battery update,
-    // even one already queued, cannot restore it after a clear.
-    for (const reading of readings) {
-      const measurement = this.measurements.get(reading.updated);
-      if (measurement && measurement.clears === undefined) measurement.clears = sensor.clears ?? 0;
-    }
     return history;
   }
 
@@ -269,8 +262,9 @@ export class History {
     const history = this.load();
     const sensor = history.sensors.find((item) => item.id === plantId);
     if (!sensor) throw new Error("This plant is no longer in saved history.");
-    // A clear count instead of a time cutoff keeps this correct when the device clock changes.
-    sensor.clears = (sensor.clears ?? 0) + 1;
+    // A clear counter instead of a time cutoff keeps this correct when the device clock changes.
+    history.clears = (history.clears ?? 0) + 1;
+    sensor.cleared = history.clears;
     sensor.readings = [];
     this.storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return history;

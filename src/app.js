@@ -96,7 +96,7 @@ class FlowerCare extends LitElement {
     const previous = pending.get(deviceId);
     const entry = { name, readings: [...(previous?.readings || [])] };
     const index = entry.readings.findIndex((item) => item.updated.getTime() === reading.updated.getTime());
-    this.history?.stamp(deviceId, reading);
+    this.history?.stamp(reading);
     if (index < 0) entry.readings.push(reading);
     else entry.readings[index] = reading;
     pending.set(deviceId, entry);
