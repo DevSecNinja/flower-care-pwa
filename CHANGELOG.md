@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.1.0...v0.2.0) (2027-01-01)
+
+
+### Features
+
+* **deploy:** deploy production on releases and show build version ([#20](https://github.com/DevSecNinja/flower-care-pwa/issues/20)) ([45e9169](https://github.com/DevSecNinja/flower-care-pwa/commit/45e9169bb4ad8da900ba4df183eaa7ac269cda0c))
+* **history:** add local plant sensor history ([#13](https://github.com/DevSecNinja/flower-care-pwa/issues/13)) ([0b6b668](https://github.com/DevSecNinja/flower-care-pwa/commit/0b6b66870fcccff88e7c536bf57fc36ae8689dbf))
+* **sensor:** add manual reconnect after a disconnect ([#11](https://github.com/DevSecNinja/flower-care-pwa/issues/11)) ([07cfadd](https://github.com/DevSecNinja/flower-care-pwa/commit/07cfaddc7701b04f13deec1c216a041e5dc492d5))
+
+
+### Bug Fixes
+
+* **guide:** remove third-party manual link ([#21](https://github.com/DevSecNinja/flower-care-pwa/issues/21)) ([da4b567](https://github.com/DevSecNinja/flower-care-pwa/commit/da4b567fa17a20566c1f1dee09a4fb2fe3203aea))
+* **pwa:** address Copilot re-review findings ([#9](https://github.com/DevSecNinja/flower-care-pwa/issues/9)) ([c215b98](https://github.com/DevSecNinja/flower-care-pwa/commit/c215b98ffaa6f795338bab281fe6f48f26c4e4f6))
+
 ## [0.1.0](https://github.com/DevSecNinja/flower-care-pwa/compare/v0.1.0...v0.1.0) (2026-12-31)
 
 
