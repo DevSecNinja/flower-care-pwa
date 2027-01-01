@@ -78,7 +78,7 @@ export class Sensor {
       busy: this.connecting,
       error: "",
       warning: this.hasReadThisConnection
-        ? "A disconnect shortly after a reading is expected with some Flower Care sensors in this setup. Your last reading stays on screen; choose Reconnect for another."
+        ? "The Bluetooth connection ended. In the setup tested, a disconnect shortly after a successful reading can be expected with some Flower Care sensors; the cause is unknown. Your last reading stays on screen. Choose Reconnect for another."
         : "The Bluetooth connection ended unexpectedly. Choose Reconnect to try again.",
     });
   }
