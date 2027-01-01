@@ -18,13 +18,15 @@ function reading(updated = new Date("2026-01-01T12:00:00Z")) {
 
 test("persists separate same-name sensors, reloads, and explicitly associates changed IDs", () => {
   const { storage, history } = fixture();
-  const first = history.save("device-a", "Flower care", [reading()], null);
+  const first = history.save("device-a", "Flower care", [reading()], null, " Fern ");
   const plant = first.sensors[0].id;
-  history.save("device-b", "Flower care", [reading()], null);
+  history.save("device-b", "Flower care", [reading()], null, "Monstera");
   assert.throws(() => history.save("device-c", "Flower care", [reading()]), /Choose/);
   const result = history.save("device-c", "Flower care", [reading(new Date("2026-01-02T12:00:00Z"))], plant);
   assert.equal(result.sensors.length, 2);
   assert.deepEqual(result.sensors[0].aliases, ["device-a", "device-c"]);
+  assert.equal(result.sensors[0].label, "Fern");
+  assert.equal(result.sensors[1].label, "Monstera");
   assert.equal(result.sensors[0].readings.length, 2);
   assert.equal(result.sensors[1].readings.length, 1);
   assert.equal(result.sensors[0].readings[0].moisture, 0);

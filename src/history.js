@@ -75,13 +75,13 @@ export class History {
     return history;
   }
 
-  save(deviceId, name, readings, plantId) {
+  save(deviceId, name, readings, plantId, label = "") {
     const history = this.load();
     let sensor = history.sensors.find((item) => item.aliases.includes(deviceId));
     if (!sensor) {
       if (plantId === undefined) throw new Error("Choose where to save this sensor's readings first.");
       if (plantId === null) {
-        sensor = { id: this.makeId(), aliases: [], name, label: "", readings: [] };
+        sensor = { id: this.makeId(), aliases: [], name, label: label.trim(), readings: [] };
         history.sensors.push(sensor);
       } else {
         sensor = history.sensors.find((item) => item.id === plantId);

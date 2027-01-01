@@ -374,12 +374,33 @@ h3 {
 }
 footer {
   border-top: 1px solid var(--line);
-  padding: 22px 0;
+  padding: 22px 0 28px;
   color: var(--muted);
   font-size: 0.875rem;
   display: flex;
-  justify-content: space-between;
-  gap: 15px;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 5px 12px;
+  border: 1px solid #b8c5b8;
+  border-radius: 999px;
+  color: var(--green);
+  font-weight: 650;
+  text-decoration: none;
+}
+.repo-link:hover {
+  background: #e4e9dc;
+}
+.repo-link span {
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 @media (max-width: 850px) {
   .intro {

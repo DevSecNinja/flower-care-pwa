@@ -1,5 +1,6 @@
 import { html, LitElement, svg } from "lit";
 import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
 import { History, METRICS, statistics } from "./history.js";
 import { Sensor } from "./sensor.js";
 import "./style.css";
@@ -65,14 +66,18 @@ class FlowerCare extends LitElement {
     this.savePending(deviceId);
   }
 
-  savePending(deviceId, plantId) {
+  savePending(deviceId, plantId, label = "") {
     const entry = this.pendingDevices.get(deviceId);
     if (!entry) return;
     try {
       if (!this.history) this.history = new History(window.localStorage);
       const current = this.history.load();
+      this.savedHistory = current;
+      if (!current.sensors.some((sensor) => sensor.id === this.selectedPlant)) {
+        this.selectedPlant = current.sensors[0]?.id || "";
+      }
       if (plantId === undefined && !current.sensors.some((sensor) => sensor.aliases.includes(deviceId))) return;
-      this.savedHistory = this.history.save(deviceId, entry.name, entry.readings, plantId);
+      this.savedHistory = this.history.save(deviceId, entry.name, entry.readings, plantId, label);
       this.selectedPlant = this.savedHistory.sensors.find((sensor) => sensor.aliases.includes(deviceId)).id;
       const pending = new Map(this.pendingDevices);
       pending.delete(deviceId);
@@ -95,6 +100,10 @@ class FlowerCare extends LitElement {
 
   plantName(sensor, index) {
     return `${sensor.label || sensor.name || "Plant sensor"} (plant ${index + 1})`;
+  }
+
+  sensorDisplayName(deviceId, name) {
+    return this.savedHistory.sensors.find((item) => item.aliases.includes(deviceId))?.label || name || "Plant sensor";
   }
 
   renderHistory() {
@@ -127,7 +136,9 @@ class FlowerCare extends LitElement {
           Bluetooth permissions or browser IDs can change; choose the right plant when an unfamiliar sensor appears.</p>
         <p>History contains snapshots from actual reads, not continuous monitoring.</p>
         <p class="feedback" role="alert">${this.storageError}</p>
-        ${[...this.pendingDevices].map(
+        ${repeat(
+          [...this.pendingDevices],
+          ([deviceId]) => deviceId,
           ([deviceId, entry], index) => html`
           <div class="history-choice">
             <p><strong>${entry.name || "Plant sensor"} (unassigned sensor ${index + 1})</strong> has
@@ -138,7 +149,16 @@ class FlowerCare extends LitElement {
                 ? html`
               <button type="button" @click=${() => this.savePending(deviceId)}>Retry saving</button>`
                 : html`
-            <button type="button" @click=${() => this.savePending(deviceId, null)}>Save as new plant</button>
+            <form @submit=${(event) => {
+              event.preventDefault();
+              this.savePending(deviceId, null, new FormData(event.currentTarget).get("label"));
+            }}>
+              <label>Flower / plant name (optional)
+                <input name="label" maxlength="100" placeholder=${entry.name || "Plant sensor"} />
+              </label>
+              <button type="submit">Save as new plant</button>
+              <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
+            </form>
             ${
               sensors.length
                 ? html`
@@ -173,9 +193,10 @@ class FlowerCare extends LitElement {
             </label>
             ${keyed(
               sensor.id,
-              html`<form @submit=${this.renamePlant}>
-                <label>Local plant label <input name="label" .value=${sensor.label} maxlength="100" placeholder=${sensor.name} /></label>
+              html`              <form @submit=${this.renamePlant}>
+                <label>Flower / plant name <input name="label" .value=${sensor.label} maxlength="100" placeholder=${sensor.name} /></label>
                 <button type="submit">Save label</button>
+                <p class="hint">Shown only in this app; this does not rename the Bluetooth device.</p>
               </form>`,
             )}
             <label>Metric
@@ -260,6 +281,7 @@ class FlowerCare extends LitElement {
 
   render() {
     const { connected, busy, canReconnect, name, reading, error, warning } = this.sensorState;
+    const displayName = this.sensorDisplayName(this.sensorState.deviceId, name);
     const offerReconnect = canReconnect && !connected;
     const supported = Boolean(navigator.bluetooth) && window.isSecureContext;
     const number = (value) => (value === undefined || value === null ? "--" : value.toLocaleString());
@@ -292,7 +314,7 @@ class FlowerCare extends LitElement {
             <h2 id="connection-title">A moment of connection</h2>
             <p>No account, no hub, no cloud. Just your plant sensor and Bluetooth.</p>
             <p class="status" role="status"><span class=${connected ? "dot connected" : "dot"}></span>
-              ${busy ? "Reading your sensor..." : connected ? `Connected to ${name}` : canReconnect ? `Not connected to ${name}` : "Ready when you are"}</p>
+              ${busy ? "Reading your sensor..." : connected ? `Connected to ${displayName}` : canReconnect ? `Not connected to ${displayName}` : "Ready when you are"}</p>
             <div class="buttons">
               <button type="button" class=${offerReconnect ? "" : "primary"} @click=${() => this.sensor.connect()}
                 ?disabled=${busy || !supported}>${connected || canReconnect ? "Choose sensor" : "Connect sensor"}</button>
@@ -330,7 +352,7 @@ class FlowerCare extends LitElement {
           <div class="reading-footer">
             <p>${
               reading
-                ? html`Read from ${name} at <time datetime=${reading.updated.toISOString()}>${reading.updated.toLocaleString()}</time>.
+                ? html`Read from ${displayName} at <time datetime=${reading.updated.toISOString()}>${reading.updated.toLocaleString()}</time>.
               Readings are snapshots, not continuous monitoring.`
                 : "Real readings will appear here. No sample data is shown."
             }</p>
@@ -363,7 +385,13 @@ class FlowerCare extends LitElement {
           ${this.installPrompt ? html`<button type="button" @click=${this.install}>Install Flower Care</button>` : ""}
         </section>
       </main>
-      <footer>Made for quieter plant care. <span>Local Bluetooth &middot; No accounts &middot; No tracking</span></footer>
+      <footer>
+        <span>Made for quieter plant care.</span>
+        <a class="repo-link" href="https://github.com/DevSecNinja/flower-care-pwa" target="_blank" rel="noopener noreferrer">
+          View source on GitHub <span>(opens in a new tab)</span>
+        </a>
+        <span>Local Bluetooth &middot; No accounts &middot; No tracking</span>
+      </footer>
     `;
   }
 }

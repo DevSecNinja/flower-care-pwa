@@ -22,6 +22,18 @@ prerequisites below. Use the deployed acceptance site at
 5. After a disconnect, **Reconnect** connects to the same sensor and takes a new
    reading without reopening the picker. **Choose sensor** opens the picker.
 
+You can use multiple probes sequentially: choose a different sensor in the
+browser picker, then save it as a new plant or explicitly associate it with an
+existing plant. Give plants local labels to distinguish probes with the same
+advertised name. Only the selected probe is connected and read; the app does not
+monitor multiple probes simultaneously or sample in the background. Each
+plant's saved history, statistics, and graph remain separate.
+Name a new plant when saving its first reading, or edit its name later in the
+history section. That browser-local name appears in Flower Care's connection
+status, reading timestamp, and history selector. The Bluetooth picker is owned
+by the browser or operating system and may still show a MAC address or another
+device name; Flower Care cannot change that name on the sensor.
+
 Readings are snapshots, not continuous monitoring. Choose a new plant or
 explicitly associate an unfamiliar sensor with an existing plant before
 its readings are saved. Plant labels are editable, and similarly named
