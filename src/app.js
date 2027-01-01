@@ -337,6 +337,9 @@ class FlowerCare extends LitElement {
 
   render() {
     const { connected, busy, canReconnect, name, reading, error, warning } = this.sensorState;
+    const commit = document.querySelector('meta[name="flower-care-commit"]')?.content;
+    const version = document.querySelector('meta[name="flower-care-version"]')?.content;
+    const deployed = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit || "");
     const displayName = this.sensorDisplayName(this.sensorState.deviceId, name);
     const offerReconnect = canReconnect && !connected;
     const supported = Boolean(navigator.bluetooth) && window.isSecureContext;
@@ -451,6 +454,13 @@ class FlowerCare extends LitElement {
           View source on GitHub <span>(opens in a new tab)</span>
         </a>
         <span>Local Bluetooth &middot; No accounts &middot; No tracking</span>
+        <span>${version?.startsWith("__") ? "Local build" : version}
+          ${
+            deployed
+              ? html`&middot; <a href="https://github.com/DevSecNinja/flower-care-pwa/commit/${commit}" target="_blank" rel="noopener noreferrer">${commit.slice(0, 7)} <span>(opens in a new tab)</span></a>`
+              : ""
+          }
+        </span>
       </footer>
     `;
   }

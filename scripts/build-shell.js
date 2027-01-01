@@ -2,21 +2,23 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildInfo } from "./build-info.js";
 import { makeIcon } from "./icons.js";
 
 export async function buildShell(
   root = new URL("../dist/", import.meta.url),
-  {
-    commit = process.env.APP_COMMIT_SHA ?? process.env.CF_PAGES_COMMIT_SHA,
-    templatePath = new URL("./sw-template.js", import.meta.url),
-  } = {},
+  { info, templatePath = new URL("./sw-template.js", import.meta.url) } = {},
 ) {
-  if (commit !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))
+  const { commit, version: buildVersion } = info ?? (await buildInfo());
+  if (commit !== "local" && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))
     throw new Error("The build commit must be a full Git commit SHA.");
+  if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?: \((?:local|unreleased)\))?$/.test(buildVersion))
+    throw new Error("Invalid build version.");
   const index = new URL("index.html", root);
   const document = await readFile(index, "utf8");
   if (!document.includes("__APP_COMMIT_SHA__")) throw new Error("The app's build commit marker is missing.");
-  await writeFile(index, document.replace("__APP_COMMIT_SHA__", commit ?? "local"));
+  if (!document.includes("__APP_VERSION__")) throw new Error("The app's build version marker is missing.");
+  await writeFile(index, document.replace("__APP_COMMIT_SHA__", commit).replace("__APP_VERSION__", buildVersion));
   await writeFile(new URL("icon-192.png", root), makeIcon(192));
   await writeFile(new URL("icon-512.png", root), makeIcon(512));
   await writeFile(new URL("icon-maskable.png", root), makeIcon(512));
